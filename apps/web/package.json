@@ -1,0 +1,32 @@
+{
+  "name": "agrofuel-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "node scripts/serve-subpath.mjs out 4500",
+    "lint": "eslint",
+    "test": "vitest run",
+    "build:demo": "next build && node scripts/relativize-export.mjs out",
+    "e2e": "node scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "playwright-core": "^1.63.0",
+    "serve-handler": "^6.1.8",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5",
+    "vitest": "^3.2.7"
+  }
+}

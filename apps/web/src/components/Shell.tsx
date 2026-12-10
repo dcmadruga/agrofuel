@@ -1,0 +1,164 @@
+"use client";
+import { useState, type ReactNode } from "react";
+import { useDemo } from "@/data/store";
+import { cx, Sheet, Button, Select } from "./ui";
+import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcEngrenagem, IcMais, IcX } from "./icons";
+import type { Route } from "./router";
+
+export const NAV: { route: Route; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => ReactNode }[] = [
+  { route: "painel", label: "Painel", icon: IcPainel },
+  { route: "abastecimento", label: "Abastecimento", icon: IcBomba },
+  { route: "estoque", label: "Estoque", icon: IcTanque },
+  { route: "maquinas", label: "Máquinas", icon: IcTrator },
+  { route: "consumo", label: "Consumo", icon: IcConsumo },
+  { route: "automacao", label: "Automação", icon: IcAuto },
+];
+const SOON = ["Compras", "Operadores", "Relatórios", "Configurações"];
+
+export function Logo({ light }: { light?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden>
+        <rect width="34" height="34" rx="9" fill="#f5b301" />
+        <path d="M17 6c4.5 5.4 7 9.4 7 12.6A7 7 0 0 1 10 18.6C10 15.4 12.5 11.4 17 6z" fill="#143423" />
+        <path d="M13 21.5c2.6-.2 5.4-1.6 7.2-4.2" stroke="#f5b301" strokeWidth="2" strokeLinecap="round" fill="none" />
+      </svg>
+      <span className={cx("text-[21px] font-extrabold tracking-tight", light ? "text-cab-ink" : "text-ink")}>Agro<span className="text-diesel">Fuel</span></span>
+    </span>
+  );
+}
+
+function FarmPicker({ className }: { className?: string }) {
+  const { state, farmId, setFarmId, status } = useDemo();
+  return (
+    <label className={cx("flex items-center gap-2", className)}>
+      <span className="sr-only">Propriedade</span>
+      <Select value={farmId} onChange={(e) => setFarmId(e.target.value)} disabled={status !== "ready"} className="!min-h-10 !py-0 font-semibold w-full md:w-auto max-w-[15rem]">
+        <option value="all">Todas as fazendas</option>
+        {state.farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+      </Select>
+    </label>
+  );
+}
+
+function DemoPanel({ onDone }: { onDone: () => void }) {
+  const { reset, setScenario, scenario } = useDemo();
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-muted">Tudo neste protótipo é fictício. O que você registra fica só neste navegador.</p>
+      <Button onClick={() => { reset(); onDone(); }}>Restaurar dados de demonstração</Button>
+      <p className="text-sm font-semibold mt-2">Ver outros estados da interface</p>
+      <div className="grid grid-cols-3 gap-2">
+        {(["normal", "vazio", "erro"] as const).map((s) => (
+          <Button key={s} size="sm" variant={scenario === s ? "dark" : "secondary"} onClick={() => { setScenario(s); onDone(); }}>
+            {s === "normal" ? "Com dados" : s === "vazio" ? "Conta vazia" : "Erro de carga"}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Shell({ route, go, children }: { route: Route; go: (r: Route) => void; children: ReactNode }) {
+  const { state, toasts, scenario } = useDemo();
+  const [demoOpen, setDemoOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const active = (r: Route) => route === r || (r === "maquinas" && route.startsWith("maquina-"));
+  const me = state.operators.find((o) => o.id === state.currentUserId);
+
+  return (
+    <div className="min-h-dvh md:pl-64">
+      {/* Menu lateral (computador) */}
+      <aside className="hidden md:flex fixed inset-y-0 left-0 w-64 bg-cab text-cab-ink flex-col">
+        <div className="px-5 pt-6 pb-5"><Logo light /></div>
+        <nav className="flex-1 px-3 flex flex-col gap-1" aria-label="Principal">
+          {NAV.map((n) => (
+            <a key={n.route} href={`#${n.route}`} aria-current={active(n.route) ? "page" : undefined}
+              className={cx("flex items-center gap-3 rounded-xl px-3 min-h-11 font-semibold", active(n.route) ? "bg-white/12 text-white shadow-[inset_3px_0_0_#f5b301]" : "text-cab-ink/80 hover:bg-white/6 hover:text-white")}>
+              <n.icon />{n.label}
+            </a>
+          ))}
+          <p className="px-3 mt-6 mb-1 text-xs font-semibold text-cab-ink/50">Próximas fases</p>
+          {SOON.map((s) => (
+            <span key={s} aria-disabled className="flex items-center justify-between px-3 min-h-9 text-cab-ink/45 text-[15px] cursor-not-allowed">
+              {s}<span className="text-[11px] rounded-full border border-cab-ink/25 px-2">em breve</span>
+            </span>
+          ))}
+        </nav>
+        <div className="p-4 border-t border-white/10 text-sm">
+          <p className="font-semibold">{me?.name ?? "Usuário demo"}</p>
+          <p className="text-cab-ink/60">Gestora · {state.company.name}</p>
+        </div>
+      </aside>
+
+      {/* Faixa de demonstração */}
+      <div className="bg-diesel text-diesel-ink text-sm font-semibold px-4 py-1.5 flex items-center justify-center gap-3 text-center">
+        <span>Protótipo com dados de demonstração fictícios{scenario !== "normal" && ` · visualizando: ${scenario === "vazio" ? "conta vazia" : "erro de carga"}`}</span>
+        <button onClick={() => setDemoOpen(true)} className="underline underline-offset-2 hidden md:inline">opções</button>
+      </div>
+
+      {/* Barra superior */}
+      <header className="sticky top-0 z-30 bg-paper/95 backdrop-blur border-b border-line">
+        <div className="flex items-center gap-3 px-4 md:px-8 h-16">
+          <span className="md:hidden"><Logo /></span>
+          <FarmPicker className="flex-1 min-w-0 justify-end md:justify-start md:flex-none" />
+          <div className="hidden md:flex items-center gap-2 ml-auto">
+            <Button variant="ghost" size="sm" onClick={() => setDemoOpen(true)}><IcEngrenagem width={18} />Demonstração</Button>
+            <Button variant="primary" onClick={() => go("abastecimento")}><IcBomba width={20} />Novo abastecimento</Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="px-4 md:px-8 py-6 pb-32 md:pb-12 max-w-[1240px]">{children}</main>
+
+      {/* Navegação inferior (celular) */}
+      <nav aria-label="Principal" className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-card border-t border-line pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-5 items-end h-[68px]">
+          {[NAV[0], NAV[2]].map((n) => <MobileTab key={n.route} n={n} active={active(n.route)} />)}
+          <a href="#abastecimento" aria-current={active("abastecimento") ? "page" : undefined} className="flex flex-col items-center -mt-6">
+            <span className="size-16 rounded-2xl bg-diesel text-diesel-ink grid place-items-center shadow-lg shadow-black/20 border-4 border-card"><IcBomba width={28} height={28} /></span>
+            <span className="text-[12px] font-bold mt-0.5 mb-1.5">Abastecer</span>
+          </a>
+          <MobileTab n={NAV[3]} active={active("maquinas")} />
+          <button onClick={() => setMoreOpen(true)} className={cx("flex flex-col items-center justify-center gap-0.5 h-full text-[12px] font-semibold", (active("consumo") || active("automacao")) ? "text-ink" : "text-muted")}>
+            <IcMais />Mais
+          </button>
+        </div>
+      </nav>
+
+      <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Mais">
+        <div className="flex flex-col gap-2">
+          {[NAV[4], NAV[5]].map((n) => (
+            <a key={n.route} href={`#${n.route}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-3 rounded-xl border border-line px-4 min-h-14 font-semibold"><n.icon />{n.label}</a>
+          ))}
+          <p className="text-sm text-muted mt-2">Compras, Operadores, Relatórios e Configurações chegam nas próximas fases.</p>
+          <hr className="my-3 border-line" />
+          <p className="font-bold">Demonstração</p>
+          <DemoPanel onDone={() => setMoreOpen(false)} />
+        </div>
+      </Sheet>
+      <Sheet open={demoOpen} onClose={() => setDemoOpen(false)} title="Demonstração">
+        <DemoPanel onDone={() => setDemoOpen(false)} />
+      </Sheet>
+
+      {/* Avisos */}
+      <div className="fixed z-[60] bottom-24 md:bottom-6 inset-x-4 md:left-auto md:right-6 md:w-96 flex flex-col gap-2" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={cx("rounded-xl px-4 py-3 font-semibold shadow-lg flex items-center gap-2", t.tone === "ok" ? "bg-cab text-white" : "bg-bad text-white")}>
+            {t.msg}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MobileTab({ n, active }: { n: (typeof NAV)[number]; active: boolean }) {
+  return (
+    <a href={`#${n.route}`} aria-current={active ? "page" : undefined} className={cx("flex flex-col items-center justify-center gap-0.5 h-full text-[12px] font-semibold", active ? "text-ink" : "text-muted")}>
+      <span className={cx("px-4 py-0.5 rounded-full", active && "bg-diesel/30")}><n.icon /></span>{n.label}
+    </a>
+  );
+}
+
+export { IcX };

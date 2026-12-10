@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/*
+  AgroFuel — identidade provisória do protótipo.
+  VOZ: instrumento de trabalho; direto, legível ao sol.
+  IDEIA: painel de máquina agrícola — fundo claro, verde-escuro de cabine, âmbar do diesel nas ações.
+  COR: verde-cabine #143423 domina a navegação; âmbar #f5b301 só na ação principal e no nível de tanque.
+  TIPO: Archivo (peso 500–800), números tabulares.
+  LAYOUT: menu lateral no computador, barra inferior e botão de abastecer no polegar no celular.
+*/
+:root { color-scheme: light; }
+
+@theme inline {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --color-cab: #143423;
+  --color-cab-2: #1d4a32;
+  --color-cab-ink: #e8f0ea;
+  --color-diesel: #f5b301;
+  --color-diesel-2: #ffd257;
+  --color-diesel-ink: #2a1f00;
+  --color-paper: #f3f4ef;
+  --color-card: #ffffff;
+  --color-ink: #121a15;
+  --color-muted: #59645c;
+  --color-line: #dce1d8;
+  --color-ok: #1c7a3c;
+  --color-ok-bg: #e4f3e7;
+  --color-warn: #a35400;
+  --color-warn-bg: #fdf0dc;
+  --color-bad: #b42318;
+  --color-bad-bg: #fde8e6;
+  --color-info: #23589a;
+  --color-info-bg: #e5eefa;
+}
+
+html { background: var(--color-paper); }
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
+.tnum { font-variant-numeric: tabular-nums; }
+*:focus-visible { outline: 3px solid var(--color-diesel); outline-offset: 2px; border-radius: 6px; }
+input, select, textarea { font-size: 16px; }
+
+@keyframes pulse-soft { 50% { opacity: .55 } }
+.skeleton { background: #e6e9e2; border-radius: 10px; animation: pulse-soft 1.4s ease-in-out infinite; }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.sheet-in { animation: sheet-in .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .skeleton, .sheet-in { animation: none } }
