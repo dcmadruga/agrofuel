@@ -1,4 +1,17 @@
-# Status — Fase 2 (protótipo navegável)
+# Status
+
+## Fase 3 — fundação técnica (concluída neste branch)
+
+- API NestJS com autenticação (Supabase JWKS ou HS256 local), empresas, fazendas (com regra de saldo insuficiente),
+  membros por convite com papel e fazendas, auditoria.
+- PostgreSQL com migrations versionadas, Row Level Security e auditoria imutável.
+- 20 testes de API e banco: autenticação, isolamento entre empresas (API e RLS), papéis, fazendas restritas,
+  auditoria com antes/depois, convite e primeiro login. 5 testes de domínio. CI no GitHub Actions.
+
+Pendente para produção: projeto Supabase (JWKS e issuer), hospedagem e região dos dados, backup.
+Pendente de produto: tela de login e de configurações no web (entram com a Fase 4, quando o web passa a usar a API).
+
+# Fase 2 — protótipo navegável
 
 ## Concluído
 

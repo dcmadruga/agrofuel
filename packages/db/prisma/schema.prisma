@@ -1,0 +1,120 @@
+// AgroFuel — Fase 3: fundação (empresas, fazendas, usuários, papéis, auditoria).
+// Toda tabela operacional tem company_id e é protegida por Row Level Security
+// (ver migration 0002_rls). Operação de combustível entra na Fase 4.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  admin
+  gestor
+  responsavel
+  operador
+  tecnico
+}
+
+enum InsufficientBalancePolicy {
+  bloquear
+  liberar_com_justificativa
+}
+
+model Company {
+  id          String       @id @db.Uuid
+  name        String
+  document    String?
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  farms       Farm[]
+  memberships Membership[]
+  auditLogs   AuditLog[]
+
+  @@map("companies")
+}
+
+model Farm {
+  id                        String                    @id @default(uuid(7)) @db.Uuid
+  companyId                 String                    @map("company_id") @db.Uuid
+  name                      String
+  tag                       String
+  code                      String
+  city                      String?
+  state                     String?                   @db.Char(2)
+  active                    Boolean                   @default(true)
+  insufficientBalancePolicy InsufficientBalancePolicy @default(bloquear) @map("insufficient_balance_policy")
+  createdAt                 DateTime                  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  company                   Company                   @relation(fields: [companyId], references: [id])
+  memberFarms               MembershipFarm[]
+
+  @@unique([companyId, code])
+  @@index([companyId])
+  @@map("farms")
+}
+
+/// Identidade. `authSubject` é o `sub` do provedor (Supabase Auth), preenchido no primeiro login;
+/// um usuário convidado existe antes disso, identificado pelo e-mail.
+model User {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  authSubject String?      @unique @map("auth_subject")
+  email       String       @unique
+  name        String
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  memberships Membership[]
+
+  @@map("users")
+}
+
+/// Vínculo do usuário com a empresa. `allFarms = false` restringe às fazendas em membership_farms.
+model Membership {
+  id        String           @id @default(uuid(7)) @db.Uuid
+  companyId String           @map("company_id") @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  role      Role
+  allFarms  Boolean          @default(true) @map("all_farms")
+  active    Boolean          @default(true)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  company   Company          @relation(fields: [companyId], references: [id])
+  user      User             @relation(fields: [userId], references: [id])
+  farms     MembershipFarm[]
+
+  @@unique([companyId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model MembershipFarm {
+  membershipId String     @map("membership_id") @db.Uuid
+  farmId       String     @map("farm_id") @db.Uuid
+  companyId    String     @map("company_id") @db.Uuid
+  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  farm         Farm       @relation(fields: [farmId], references: [id])
+
+  @@id([membershipId, farmId])
+  @@index([companyId])
+  @@map("membership_farms")
+}
+
+/// Trilha de auditoria: só recebe inserções (ver migration de RLS e trigger).
+model AuditLog {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  companyId   String   @map("company_id") @db.Uuid
+  farmId      String?  @map("farm_id") @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  action      String
+  entity      String
+  entityId    String   @map("entity_id")
+  before      Json?
+  after       Json?
+  reason      String?
+  source      String   @default("api")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  company     Company  @relation(fields: [companyId], references: [id])
+
+  @@index([companyId, createdAt])
+  @@map("audit_logs")
+}

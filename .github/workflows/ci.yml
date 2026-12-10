@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - name: Papéis e bancos
+        run: psql postgresql://postgres:postgres@localhost:5432/postgres -v ON_ERROR_STOP=1 -f infra/postgres/init.sql
+      - run: cp .env.example .env
+      - run: npm ci
+      - run: npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api
+      - run: npm run lint -w agrofuel-web
+      - run: npm test
+      - run: npm run build:demo -w agrofuel-web

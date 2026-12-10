@@ -24,6 +24,20 @@ Documento completo: "AgroFuel — Fase 1: Descoberta e arquitetura" (Claude Doc 
 4. Eventos externos e sincronização offline usam chave de idempotência.
 5. Registro de dados e comando físico de bomba ficam separados; o segundo não existe sem análise de risco.
 
+## Fundação (Fase 3)
+
+- Monorepo npm workspaces: `apps/api`, `apps/web`, `packages/domain`, `packages/db`.
+- NestJS 12 (ESM). Guardas globais: `AuthGuard` (JWT) e `TenantGuard` (empresa + papel + permissão).
+- Autenticação: produção valida o JWT do Supabase pelo JWKS (`SUPABASE_JWKS_URL`); desenvolvimento usa HS256 local
+  e `POST /dev/token`. No primeiro login o `sub` é ligado ao usuário convidado com o mesmo e-mail.
+- Isolamento em duas camadas:
+  1. API: `X-Company-Id` validado contra o vínculo; usuário com fazendas restritas só vê essas fazendas.
+  2. Banco: a API conecta como `agrofuel_app` (sem BYPASSRLS) e cada requisição roda numa transação com
+     `app.user_id` e `app.company_id`. Políticas de RLS em companies, memberships, farms, membership_farms e audit_logs.
+- Auditoria gravada na mesma transação da alteração; `audit_logs` só aceita INSERT (permissão e trigger).
+- Prisma 7.10 (estável; a 8 ainda é RC) com adaptador `pg`.
+- Fora do RLS: `users` (identidade global); a API só expõe usuários através dos vínculos da empresa.
+
 ## Protótipo (Fase 2)
 
 - Exportação estática com rotas por hash (`#painel`, `#estoque`...), para ser publicado como página.

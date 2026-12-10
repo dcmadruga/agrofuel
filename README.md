@@ -2,47 +2,56 @@
 
 Plataforma SaaS multiempresa de gestão de combustível e abastecimento agrícola.
 
-**Fase atual:** Fase 2 — protótipo navegável (sem backend; dados de demonstração fictícios).
+**Fase atual:** Fase 3 — fundação técnica (API, banco, autenticação, empresas, fazendas, membros, permissões).
+O protótipo da Fase 2 continua em `apps/web` com dados de demonstração; ele passa a usar a API na Fase 4.
 
-## Executar o protótipo localmente
+## Requisitos
 
-Requisitos: Node.js 22+ e npm.
+Node.js 22.12+, npm 10+ e PostgreSQL 16 (ou Docker).
+
+## Primeira execução
 
 ```bash
-cd apps/web
+cp .env.example .env
+docker compose up -d          # Postgres com os papéis agrofuel_owner e agrofuel_app
 npm install
-npm run dev          # desenvolvimento em http://localhost:3000
+npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api
+npm run db:migrate            # aplica as migrations
+npm run db:seed               # duas empresas fictícias para desenvolvimento
+npm run dev:api               # http://localhost:4000/api/v1
+npm run dev:web               # protótipo em http://localhost:3000
 ```
 
-Versão estática, igual à publicada:
+Sem Docker: rode `infra/postgres/init.sql` como superusuário no seu Postgres.
+
+Login de desenvolvimento (só com `AUTH_DEV_LOGIN=true`, nunca em produção):
 
 ```bash
-npm run build:demo   # gera apps/web/out
-npm start            # serve em http://localhost:4500
+curl -X POST localhost:4000/api/v1/dev/token -H 'content-type: application/json' -d '{"email":"marina@horizonte.demo"}'
+curl localhost:4000/api/v1/me -H "authorization: Bearer <token>"
+curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-company-id: <id da empresa em /me>"
 ```
 
-Testes:
+## Testes
 
 ```bash
-npm test             # testes unitários (saldo, estorno, transferência, inventário, consumo)
-npm run e2e          # fluxos no navegador, celular e desktop (precisa de npm start rodando e do Chrome)
+npm test     # domínio, API (com Postgres real, banco agrofuel_test) e protótipo
+npm run e2e -w agrofuel-web   # fluxos do protótipo no navegador (precisa do Chrome e de npm start -w agrofuel-web)
 ```
 
 ## Estrutura
 
 ```
-apps/web/            Next.js + React + TypeScript + Tailwind (protótipo; PWA depois)
-  src/app/           entrada da aplicação
-  src/components/    design system e layout (menu lateral / barra inferior)
-  src/screens/       Painel, Abastecimento, Estoque, Máquinas, Consumo, Automação
-  src/data/          repositório demo em memória + localStorage (vira cliente da API na Fase 3)
-  src/domain/        tipos e cálculos puros (vira packages/domain)
-docs/                decisões de arquitetura e status
+apps/api/            NestJS: auth, tenancy (empresa + papel + fazendas), me, companies, farms, members, audit-logs
+apps/web/            Next.js: protótipo navegável (Fase 2)
+packages/domain/     papéis, permissões e esquemas Zod compartilhados
+packages/db/         schema Prisma, migrations (incl. Row Level Security), seed
+infra/postgres/      criação dos papéis do banco
+docs/                arquitetura, API e status
 ```
-
-`apps/api` (NestJS) e `packages/{domain,db}` entram na Fase 3, conforme [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Documentos
 
-- [docs/arquitetura.md](docs/arquitetura.md): resumo da Fase 1 (arquitetura, conflitos, decisões em aberto)
-- [docs/status.md](docs/status.md): o que está concluído, pendente e riscos
+- [docs/arquitetura.md](docs/arquitetura.md): decisões de arquitetura
+- [docs/api.md](docs/api.md): endpoints da API v1
+- [docs/status.md](docs/status.md): concluído, pendente e riscos
