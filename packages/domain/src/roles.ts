@@ -21,14 +21,31 @@ export const PERMISSIONS = [
   "member.read",
   "member.manage",
   "audit.read",
+  // Fase 4: operação
+  "catalog.manage", // produtos, tanques, bombas, máquinas, operadores, fornecedores, atividades
+  "purchase.manage", // compras
+  "stock.receive", // confirmar recebimento (gera entrada)
+  "stock.transfer",
+  "stock.inventory", // registrar medição física
+  "stock.adjust", // transformar diferença de inventário em ajuste
+  "refueling.create",
+  "refueling.reverse",
+  "report.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
 const matrix: Record<Role, readonly Permission[]> = {
   admin: PERMISSIONS,
-  gestor: ["company.read", "farm.read", "farm.settings", "member.read", "audit.read"],
-  responsavel: ["company.read", "farm.read", "member.read"],
-  operador: ["company.read", "farm.read"],
+  gestor: [
+    "company.read", "farm.read", "farm.settings", "member.read", "audit.read",
+    "catalog.manage", "purchase.manage", "stock.receive", "stock.transfer", "stock.inventory", "stock.adjust",
+    "refueling.create", "refueling.reverse", "report.read",
+  ],
+  responsavel: [
+    "company.read", "farm.read", "member.read",
+    "purchase.manage", "stock.receive", "stock.transfer", "stock.inventory", "refueling.create", "report.read",
+  ],
+  operador: ["company.read", "farm.read", "refueling.create"],
   tecnico: ["company.read", "farm.read"],
 };
 

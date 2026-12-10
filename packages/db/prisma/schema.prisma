@@ -1,6 +1,8 @@
 // AgroFuel — Fase 3: fundação (empresas, fazendas, usuários, papéis, auditoria).
+// Fase 4: operação (produtos, tanques, bombas, máquinas, compras, livro de estoque, abastecimentos).
 // Toda tabela operacional tem company_id e é protegida por Row Level Security
-// (ver migration 0002_rls). Operação de combustível entra na Fase 4.
+// (ver migrations *_rls). Chaves estrangeiras compostas (company_id, id) e (farm_id, id)
+// impedem no banco que um registro aponte para dado de outra empresa ou outra fazenda.
 
 generator client {
   provider = "prisma-client"
@@ -25,13 +27,17 @@ enum InsufficientBalancePolicy {
 }
 
 model Company {
-  id          String       @id @db.Uuid
+  id          String        @id @db.Uuid
   name        String
   document    String?
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   farms       Farm[]
   memberships Membership[]
   auditLogs   AuditLog[]
+  products    FuelProduct[]
+  activities  Activity[]
+  suppliers   Supplier[]
+  operators   Operator[]
 
   @@map("companies")
 }
@@ -50,8 +56,19 @@ model Farm {
   updatedAt                 DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(3)
   company                   Company                   @relation(fields: [companyId], references: [id])
   memberFarms               MembershipFarm[]
+  operators                 Operator[]
+  tanks                     Tank[]
+  pumps                     Pump[]
+  machines                  Machine[]
+  purchases                 FuelPurchase[]
+  receipts                  FuelReceipt[]
+  movements                 StockMovement[]
+  refuelings                Refueling[]
+  transfers                 Transfer[]
+  inventories               InventoryCount[]
 
   @@unique([companyId, code])
+  @@unique([companyId, id])
   @@index([companyId])
   @@map("farms")
 }
@@ -117,4 +134,384 @@ model AuditLog {
 
   @@index([companyId, createdAt])
   @@map("audit_logs")
+}
+
+// ───────────────────────── Fase 4: operação ─────────────────────────
+
+enum MeterType {
+  horimetro
+  hodometro
+  nenhum
+}
+
+enum MachineType {
+  trator
+  colheitadeira
+  pulverizador
+  caminhao
+  utilitario
+  outro
+}
+
+enum MeasurementMode {
+  manual
+  semiautomatica
+  automatica
+}
+
+enum RecordSource {
+  manual
+  semiautomatico
+  automatico
+}
+
+enum MovementType {
+  entrada_recebimento
+  saida_abastecimento
+  transferencia_saida
+  transferencia_entrada
+  ajuste_positivo
+  ajuste_negativo
+  estorno
+}
+
+enum RefuelingStatus {
+  confirmado
+  estornado
+}
+
+enum PurchaseStatus {
+  pendente
+  recebida
+  cancelada
+}
+
+enum InventoryMethod {
+  regua
+  sensor
+  visual
+}
+
+model FuelProduct {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  companyId  String         @map("company_id") @db.Uuid
+  name       String
+  unit       String         @default("L")
+  active     Boolean        @default(true)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  company    Company        @relation(fields: [companyId], references: [id])
+  tanks      Tank[]
+  machines   Machine[]
+  purchases  FuelPurchase[]
+  refuelings Refueling[]
+
+  @@unique([companyId, name])
+  @@unique([companyId, id])
+  @@map("fuel_products")
+}
+
+model Activity {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  companyId  String      @map("company_id") @db.Uuid
+  name       String
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  company    Company     @relation(fields: [companyId], references: [id])
+  refuelings Refueling[]
+
+  @@unique([companyId, name])
+  @@unique([companyId, id])
+  @@map("activities")
+}
+
+model Supplier {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  companyId String         @map("company_id") @db.Uuid
+  name      String
+  document  String?
+  active    Boolean        @default(true)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  company   Company        @relation(fields: [companyId], references: [id])
+  purchases FuelPurchase[]
+
+  @@unique([companyId, id])
+  @@map("suppliers")
+}
+
+/// Pessoa que opera máquinas. Pode não ter login no sistema. farmId nulo = atua em todas as fazendas.
+model Operator {
+  id         String      @id @default(uuid(7)) @db.Uuid
+  companyId  String      @map("company_id") @db.Uuid
+  farmId     String?     @map("farm_id") @db.Uuid
+  name       String
+  document   String?
+  active     Boolean     @default(true)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  company    Company     @relation(fields: [companyId], references: [id])
+  farm       Farm?       @relation(fields: [companyId, farmId], references: [companyId, id])
+  refuelings Refueling[]
+
+  @@unique([companyId, id])
+  @@map("operators")
+}
+
+/// Saldo NÃO é coluna: é a soma de stock_movements.liters do tanque.
+model Tank {
+  id           String           @id @default(uuid(7)) @db.Uuid
+  companyId    String           @map("company_id") @db.Uuid
+  farmId       String           @map("farm_id") @db.Uuid
+  productId    String           @map("product_id") @db.Uuid
+  name         String
+  location     String?
+  capacity     Decimal          @db.Decimal(12, 2)
+  minLevel     Decimal          @default(0) @map("min_level") @db.Decimal(12, 2)
+  active       Boolean          @default(true)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm         Farm             @relation(fields: [companyId, farmId], references: [companyId, id])
+  product      FuelProduct      @relation(fields: [companyId, productId], references: [companyId, id])
+  pumps        Pump[]
+  movements    StockMovement[]
+  receipts     FuelReceipt[]
+  refuelings   Refueling[]
+  transfersOut Transfer[]       @relation("TransferFrom")
+  transfersIn  Transfer[]       @relation("TransferTo")
+  inventories  InventoryCount[]
+
+  @@unique([farmId, name])
+  @@unique([farmId, id])
+  @@index([companyId])
+  @@map("tanks")
+}
+
+model Pump {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  companyId   String          @map("company_id") @db.Uuid
+  farmId      String          @map("farm_id") @db.Uuid
+  tankId      String          @map("tank_id") @db.Uuid
+  name        String
+  measurement MeasurementMode @default(manual)
+  active      Boolean         @default(true)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm        Farm            @relation(fields: [companyId, farmId], references: [companyId, id])
+  tank        Tank            @relation(fields: [farmId, tankId], references: [farmId, id])
+  refuelings  Refueling[]
+
+  @@unique([farmId, id])
+  @@index([companyId])
+  @@map("pumps")
+}
+
+model Machine {
+  id           String                @id @default(uuid(7)) @db.Uuid
+  companyId    String                @map("company_id") @db.Uuid
+  farmId       String                @map("farm_id") @db.Uuid
+  code         String
+  name         String
+  type         MachineType
+  brand        String?
+  model        String?
+  year         Int?
+  productId    String                @map("product_id") @db.Uuid
+  meterType    MeterType             @map("meter_type")
+  tankCapacity Decimal               @map("tank_capacity") @db.Decimal(12, 2)
+  initialMeter Decimal               @default(0) @map("initial_meter") @db.Decimal(12, 1)
+  active       Boolean               @default(true)
+  notes        String?
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm         Farm                  @relation(fields: [companyId, farmId], references: [companyId, id])
+  product      FuelProduct           @relation(fields: [companyId, productId], references: [companyId, id])
+  readings     MachineMeterReading[]
+  refuelings   Refueling[]
+
+  @@unique([companyId, code])
+  @@unique([companyId, id])
+  @@index([farmId])
+  @@map("machines")
+}
+
+/// Leituras de horímetro/hodômetro. Somente inserção. Leitura de abastecimento estornado deixa de valer.
+model MachineMeterReading {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  companyId     String       @map("company_id") @db.Uuid
+  machineId     String       @map("machine_id") @db.Uuid
+  value         Decimal      @db.Decimal(12, 1)
+  readAt        DateTime     @map("read_at") @db.Timestamptz(3)
+  source        RecordSource @default(manual)
+  refuelingId   String?      @unique @map("refueling_id") @db.Uuid
+  justification String?
+  createdById   String       @map("created_by_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  machine       Machine      @relation(fields: [companyId, machineId], references: [companyId, id])
+  refueling     Refueling?   @relation(fields: [refuelingId], references: [id])
+
+  @@index([machineId, readAt])
+  @@map("machine_meter_readings")
+}
+
+/// Compra registrada. A entrada no estoque só acontece quando o recebimento é confirmado (fuel_receipts).
+model FuelPurchase {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  companyId       String         @map("company_id") @db.Uuid
+  farmId          String         @map("farm_id") @db.Uuid
+  supplierId      String         @map("supplier_id") @db.Uuid
+  productId       String         @map("product_id") @db.Uuid
+  document        String
+  purchasedLiters Decimal        @map("purchased_liters") @db.Decimal(12, 2)
+  unitPrice       Decimal        @map("unit_price") @db.Decimal(12, 4)
+  totalAmount     Decimal        @map("total_amount") @db.Decimal(14, 2)
+  purchasedAt     DateTime       @map("purchased_at") @db.Timestamptz(3)
+  status          PurchaseStatus @default(pendente)
+  notes           String?
+  cancelReason    String?        @map("cancel_reason")
+  createdById     String         @map("created_by_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm            Farm           @relation(fields: [companyId, farmId], references: [companyId, id])
+  supplier        Supplier       @relation(fields: [companyId, supplierId], references: [companyId, id])
+  product         FuelProduct    @relation(fields: [companyId, productId], references: [companyId, id])
+  receipt         FuelReceipt?
+
+  @@unique([farmId, id])
+  @@index([companyId, purchasedAt])
+  @@map("fuel_purchases")
+}
+
+model FuelReceipt {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  companyId        String        @map("company_id") @db.Uuid
+  farmId           String        @map("farm_id") @db.Uuid
+  purchaseId       String        @unique @map("purchase_id") @db.Uuid
+  tankId           String        @map("tank_id") @db.Uuid
+  receivedLiters   Decimal       @map("received_liters") @db.Decimal(12, 2)
+  divergenceReason String?       @map("divergence_reason")
+  receivedAt       DateTime      @map("received_at") @db.Timestamptz(3)
+  movementId       String        @unique @map("movement_id") @db.Uuid
+  createdById      String        @map("created_by_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm             Farm          @relation(fields: [companyId, farmId], references: [companyId, id])
+  purchase         FuelPurchase  @relation(fields: [farmId, purchaseId], references: [farmId, id])
+  tank             Tank          @relation(fields: [farmId, tankId], references: [farmId, id])
+  movement         StockMovement @relation(fields: [movementId], references: [id])
+
+  @@unique([farmId, purchaseId])
+  @@index([companyId, receivedAt])
+  @@map("fuel_receipts")
+}
+
+/// Livro de movimentações. Somente inserção (trigger). `liters` tem sinal: + entra, - sai.
+/// `reversesId` é único: uma movimentação só pode ser estornada uma vez.
+model StockMovement {
+  id                String         @id @default(uuid(7)) @db.Uuid
+  companyId         String         @map("company_id") @db.Uuid
+  farmId            String         @map("farm_id") @db.Uuid
+  tankId            String         @map("tank_id") @db.Uuid
+  type              MovementType
+  liters            Decimal        @db.Decimal(12, 2)
+  occurredAt        DateTime       @map("occurred_at") @db.Timestamptz(3)
+  actorUserId       String         @map("actor_user_id") @db.Uuid
+  reason            String?
+  refKind           String         @map("ref_kind")
+  refId             String         @map("ref_id") @db.Uuid
+  reversesId        String?        @unique @map("reverses_id") @db.Uuid
+  linkedId          String?        @map("linked_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm              Farm           @relation(fields: [companyId, farmId], references: [companyId, id])
+  tank              Tank           @relation(fields: [farmId, tankId], references: [farmId, id])
+  reverses          StockMovement? @relation("Reversal", fields: [reversesId], references: [id])
+  reversedBy        StockMovement? @relation("Reversal")
+  receipt           FuelReceipt?
+  refueling         Refueling?     @relation("RefuelingMovement")
+  refuelingReversal Refueling?     @relation("RefuelingReversal")
+
+  @@index([tankId, occurredAt])
+  @@index([companyId, occurredAt])
+  @@map("stock_movements")
+}
+
+/// Abastecimento. Nunca é apagado nem editado: só pode passar a "estornado" (trigger garante).
+model Refueling {
+  id                   String               @id @default(uuid(7)) @db.Uuid
+  companyId            String               @map("company_id") @db.Uuid
+  farmId               String               @map("farm_id") @db.Uuid
+  machineId            String               @map("machine_id") @db.Uuid
+  operatorId           String               @map("operator_id") @db.Uuid
+  tankId               String               @map("tank_id") @db.Uuid
+  pumpId               String               @map("pump_id") @db.Uuid
+  productId            String               @map("product_id") @db.Uuid
+  activityId           String?              @map("activity_id") @db.Uuid
+  liters               Decimal              @db.Decimal(12, 2)
+  meter                Decimal?             @db.Decimal(12, 1)
+  fullTank             Boolean              @default(false) @map("full_tank")
+  occurredAt           DateTime             @map("occurred_at") @db.Timestamptz(3)
+  source               RecordSource         @default(manual)
+  notes                String?
+  meterJustification   String?              @map("meter_justification")
+  balanceBefore        Decimal              @map("balance_before") @db.Decimal(12, 2)
+  balanceJustification String?              @map("balance_justification")
+  idempotencyKey       String?              @map("idempotency_key")
+  movementId           String               @unique @map("movement_id") @db.Uuid
+  status               RefuelingStatus      @default(confirmado)
+  reversedAt           DateTime?            @map("reversed_at") @db.Timestamptz(3)
+  reversedById         String?              @map("reversed_by_id") @db.Uuid
+  reversalReason       String?              @map("reversal_reason")
+  reversalMovementId   String?              @unique @map("reversal_movement_id") @db.Uuid
+  createdById          String               @map("created_by_id") @db.Uuid
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm                 Farm                 @relation(fields: [companyId, farmId], references: [companyId, id])
+  machine              Machine              @relation(fields: [companyId, machineId], references: [companyId, id])
+  operator             Operator             @relation(fields: [companyId, operatorId], references: [companyId, id])
+  tank                 Tank                 @relation(fields: [farmId, tankId], references: [farmId, id])
+  pump                 Pump                 @relation(fields: [farmId, pumpId], references: [farmId, id])
+  product              FuelProduct          @relation(fields: [companyId, productId], references: [companyId, id])
+  activity             Activity?            @relation(fields: [companyId, activityId], references: [companyId, id])
+  movement             StockMovement        @relation("RefuelingMovement", fields: [movementId], references: [id])
+  reversalMovement     StockMovement?       @relation("RefuelingReversal", fields: [reversalMovementId], references: [id])
+  reading              MachineMeterReading?
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, occurredAt])
+  @@index([machineId, occurredAt])
+  @@map("refuelings")
+}
+
+model Transfer {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  companyId     String   @map("company_id") @db.Uuid
+  farmId        String   @map("farm_id") @db.Uuid
+  fromTankId    String   @map("from_tank_id") @db.Uuid
+  toTankId      String   @map("to_tank_id") @db.Uuid
+  liters        Decimal  @db.Decimal(12, 2)
+  occurredAt    DateTime @map("occurred_at") @db.Timestamptz(3)
+  reason        String?
+  outMovementId String   @unique @map("out_movement_id") @db.Uuid
+  inMovementId  String   @unique @map("in_movement_id") @db.Uuid
+  createdById   String   @map("created_by_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm          Farm     @relation(fields: [companyId, farmId], references: [companyId, id])
+  fromTank      Tank     @relation("TransferFrom", fields: [farmId, fromTankId], references: [farmId, id])
+  toTank        Tank     @relation("TransferTo", fields: [farmId, toTankId], references: [farmId, id])
+
+  @@index([companyId, occurredAt])
+  @@map("transfers")
+}
+
+/// Medição física. A diferença para o saldo calculado só vira ajuste com permissão e motivo.
+model InventoryCount {
+  id                   String          @id @default(uuid(7)) @db.Uuid
+  companyId            String          @map("company_id") @db.Uuid
+  farmId               String          @map("farm_id") @db.Uuid
+  tankId               String          @map("tank_id") @db.Uuid
+  method               InventoryMethod
+  measured             Decimal         @db.Decimal(12, 2)
+  calculated           Decimal         @db.Decimal(12, 2)
+  difference           Decimal         @db.Decimal(12, 2)
+  adjustmentMovementId String?         @unique @map("adjustment_movement_id") @db.Uuid
+  reason               String?
+  occurredAt           DateTime        @map("occurred_at") @db.Timestamptz(3)
+  createdById          String          @map("created_by_id") @db.Uuid
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm                 Farm            @relation(fields: [companyId, farmId], references: [companyId, id])
+  tank                 Tank            @relation(fields: [farmId, tankId], references: [farmId, id])
+
+  @@index([companyId, occurredAt])
+  @@map("inventory_counts")
 }

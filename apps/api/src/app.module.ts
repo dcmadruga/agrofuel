@@ -1,5 +1,5 @@
 import { Controller, Get, type DynamicModule, Module } from "@nestjs/common";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { APP_CONFIG, type AppConfig } from "./config.js";
 import { PrismaService } from "./common/prisma.service.js";
 import { ErrorsFilter } from "./common/errors.filter.js";
@@ -13,6 +13,13 @@ import { MeController } from "./me/me.controller.js";
 import { CompaniesController } from "./companies/companies.controller.js";
 import { FarmsController } from "./farms/farms.controller.js";
 import { MembersController } from "./members/members.controller.js";
+import { CATALOG_CONTROLLERS } from "./catalog/catalog.js";
+import { PurchasesController } from "./purchases/purchases.controller.js";
+import { StockController } from "./stock/stock.controller.js";
+import { RefuelingsController } from "./refuelings/refuelings.controller.js";
+import { ReportsController } from "./reports/reports.controller.js";
+import { StockService } from "./operation/stock.service.js";
+import { DecimalInterceptor } from "./common/decimal.interceptor.js";
 
 @Controller("health")
 class HealthController {
@@ -26,14 +33,19 @@ export class AppModule {
   static forRoot(cfg: AppConfig): DynamicModule {
     return {
       module: AppModule,
-      controllers: [HealthController, MeController, CompaniesController, FarmsController, MembersController, AuditController, ...(cfg.auth.devLogin ? [DevAuthController] : [])],
+      controllers: [
+        HealthController, MeController, CompaniesController, FarmsController, MembersController, AuditController,
+        ...CATALOG_CONTROLLERS, PurchasesController, StockController, RefuelingsController, ReportsController,
+        ...(cfg.auth.devLogin ? [DevAuthController] : []),
+      ],
       providers: [
         { provide: APP_CONFIG, useValue: cfg },
-        PrismaService, AuthService, AuditService,
+        PrismaService, AuthService, AuditService, StockService,
         // ordem importa: autenticação, depois empresa/permissão
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: TenantGuard },
         { provide: APP_FILTER, useClass: ErrorsFilter },
+        { provide: APP_INTERCEPTOR, useClass: DecimalInterceptor },
       ],
     };
   }
