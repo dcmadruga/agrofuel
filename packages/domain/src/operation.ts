@@ -100,6 +100,12 @@ export const updateMachineSchema = atLeastOne(z.object({
 }));
 
 // ── Compras e estoque ──
+export const receivePurchaseSchema = z.object({
+  tankId: uuid,
+  receivedLiters: liters,
+  receivedAt: occurredAt,
+  divergenceReason: optText(500),
+});
 export const createPurchaseSchema = z.object({
   farmId: uuid, supplierId: uuid, productId: uuid,
   document: text(1, 60),
@@ -107,12 +113,8 @@ export const createPurchaseSchema = z.object({
   unitPrice: z.number().positive().max(1000).refine(decimals(4), "Use no máximo 4 casas decimais"),
   purchasedAt: occurredAt,
   notes: optText(500),
-});
-export const receivePurchaseSchema = z.object({
-  tankId: uuid,
-  receivedLiters: liters,
-  receivedAt: occurredAt,
-  divergenceReason: optText(500),
+  /** Compra que já chegou: registra e confirma o recebimento na mesma transação. */
+  receive: receivePurchaseSchema.optional(),
 });
 export const cancelPurchaseSchema = z.object({ reason });
 

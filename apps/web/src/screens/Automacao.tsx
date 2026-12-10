@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useDemo, useScoped } from "@/data/store";
-import { addDevice, ValidationError } from "@/data/commands";
+import { useSubmit } from "@/data/useSubmit";
 import { dOnly } from "@/domain/format";
 import type { Device } from "@/domain/types";
 import { Button, Card, Field, Input, Select, PageHeader, Badge, Sheet, EmptyState } from "@/components/ui";
@@ -10,19 +10,21 @@ import { IcAuto, IcMais, IcAlerta } from "@/components/icons";
 const kindLabel: Record<Device["kind"], string> = { medidor: "Medidor de vazão", controlador: "Controlador de bomba", sensor_nivel: "Sensor de nível", gateway: "Gateway" };
 
 export function Automacao() {
-  const { state } = useDemo();
+  const { state, mode } = useDemo();
   const sc = useScoped();
   const [open, setOpen] = useState(false);
   return (
     <>
       <PageHeader title="Automação" subtitle="AgroFuel Connect: integração com equipamentos de terceiros, por adaptador de fabricante."
-        actions={<Button variant="dark" onClick={() => setOpen(true)}><IcMais width={18} />Cadastrar dispositivo</Button>} />
+        actions={mode === "demo" ? <Button variant="dark" onClick={() => setOpen(true)}><IcMais width={18} />Cadastrar dispositivo</Button> : undefined} />
 
       <div className="rounded-2xl border-2 border-info/30 bg-info-bg text-info p-4 flex gap-3 mb-5">
         <IcAlerta className="shrink-0 mt-0.5" />
         <div>
           <p className="font-bold">Nenhum equipamento está conectado.</p>
-          <p className="text-[15px]">A integração física não foi implementada nesta fase. Os dispositivos abaixo são apenas cadastros. A conexão real depende da escolha de um equipamento piloto com documentação técnica (Fase 5).</p>
+          <p className="text-[15px]">{mode === "demo"
+            ? "A integração física não foi implementada nesta fase. Os dispositivos abaixo são apenas cadastros. A conexão real depende da escolha de um equipamento piloto com documentação técnica (Fase 5)."
+            : "A integração física e o cadastro de dispositivos chegam na Fase 5, junto com a escolha de um equipamento piloto com documentação técnica. Até lá, os abastecimentos são registrados manualmente."}</p>
         </div>
       </div>
 
@@ -49,7 +51,7 @@ export function Automacao() {
             </Card>
           ))}
         </div>
-      ) : <Card className="mb-8"><EmptyState icon={<IcAuto />} title="Nenhum dispositivo cadastrado" text="Cadastre medidores, sensores ou controladores para preparar a integração. Nenhum será conectado nesta fase." action={<Button variant="dark" onClick={() => setOpen(true)}>Cadastrar dispositivo</Button>} /></Card>}
+      ) : <Card className="mb-8"><EmptyState icon={<IcAuto />} title="Nenhum dispositivo cadastrado" text={mode === "demo" ? "Cadastre medidores, sensores ou controladores para preparar a integração. Nenhum será conectado nesta fase." : "O cadastro de dispositivos chega na Fase 5."} action={mode === "demo" ? <Button variant="dark" onClick={() => setOpen(true)}>Cadastrar dispositivo</Button> : undefined} /></Card>}
 
       <h2 className="text-xl font-bold mb-3">Eventos recebidos</h2>
       <Card className="mb-8"><EmptyState title="Nenhum evento recebido" text="Quando houver integração, os eventos dos equipamentos chegam aqui, inclusive os rejeitados por duplicidade ou dados incompletos, para diagnóstico." /></Card>
@@ -87,18 +89,16 @@ export function Automacao() {
 }
 
 function NovoDispositivo({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { state, run, toast, farmId } = useDemo();
+  const { state, actions, toast, farmId } = useDemo();
   const init = { name: "", kind: "", farmId: farmId === "all" ? "" : farmId, pumpId: "", tankId: "", manufacturer: "", model: "", serial: "", protocol: "" };
   const [f, setF] = useState(init);
   const [e, setE] = useState<Record<string, string>>({});
   const set = (p: Partial<typeof f>) => { setF((x) => ({ ...x, ...p })); setE((o) => { const n = { ...o }; for (const k of Object.keys(p)) delete n[k]; return n; }); };
   const close = () => { setF(init); setE({}); onClose(); };
-  const save = () => {
-    try { run((s) => addDevice(s, { ...f, kind: (f.kind || undefined) as Device["kind"] })); toast("Dispositivo cadastrado. Ele não será conectado nesta fase."); close(); }
-    catch (err) { if (err instanceof ValidationError) setE(err.fields); else throw err; }
-  };
+  const { busy, submit } = useSubmit(setE);
+  const save = () => submit(() => actions.addDevice({ ...f, kind: (f.kind || undefined) as Device["kind"] }), () => { toast("Dispositivo cadastrado. Ele não será conectado nesta fase."); close(); });
   return (
-    <Sheet open={open} onClose={close} title="Cadastrar dispositivo" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save}>Salvar cadastro</Button></>}>
+    <Sheet open={open} onClose={close} title="Cadastrar dispositivo" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save} disabled={busy}>Salvar cadastro</Button></>}>
       <p className="text-muted mb-4">Somente cadastro. Nenhuma conexão é feita com o equipamento.</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Nome" required htmlFor="dn" error={e.name}><Input id="dn" value={f.name} onChange={(x) => set({ name: x.target.value })} error={e.name} placeholder="Ex.: Medidor da Bomba Comboio" /></Field>

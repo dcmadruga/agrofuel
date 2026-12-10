@@ -24,3 +24,5 @@ jobs:
       - run: npm run lint -w agrofuel-web
       - run: npm test
       - run: npm run build:demo -w agrofuel-web
+      - name: Web no modo conectado (compila apontando para a API)
+        run: NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1 npm run build:api -w agrofuel-web

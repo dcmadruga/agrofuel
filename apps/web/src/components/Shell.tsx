@@ -1,8 +1,9 @@
 "use client";
 import { useState, type ReactNode } from "react";
+import { ROLE_LABEL } from "@agrofuel/domain/roles";
 import { useDemo } from "@/data/store";
 import { cx, Sheet, Button } from "./ui";
-import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcMais, IcX } from "./icons";
+import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcMais, IcX, IcEngrenagem } from "./icons";
 import type { Route } from "./router";
 
 export const NAV: { route: Route; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => ReactNode }[] = [
@@ -13,7 +14,10 @@ export const NAV: { route: Route; label: string; icon: (p: React.SVGProps<SVGSVG
   { route: "consumo", label: "Consumo", icon: IcConsumo },
   { route: "automacao", label: "Automação", icon: IcAuto },
 ];
-const SOON = ["Compras", "Operadores", "Relatórios", "Configurações"];
+/** Só no modo conectado (na demonstração, os cadastros já vêm prontos). */
+const NAV_API: typeof NAV = [{ route: "cadastros", label: "Cadastros", icon: IcEngrenagem }];
+const SOON_DEMO = ["Compras", "Operadores", "Relatórios", "Configurações"];
+const SOON_API = ["Usuários", "Relatórios"];
 
 export function Logo({ light }: { light?: boolean }) {
   return (
@@ -71,12 +75,27 @@ function DemoPanel({ onDone }: { onDone: () => void }) {
   );
 }
 
+function Account() {
+  const { me, role, state, logout, selectCompany, api } = useDemo();
+  if (!me) return null;
+  const others = me.companies.filter((c) => c.id !== api?.companyId);
+  return (
+    <div className="flex flex-col gap-2">
+      <p><span className="font-semibold">{me.name}</span><br /><span className="text-sm text-muted">{role ? ROLE_LABEL[role] : ""} · {state.company.name}</span></p>
+      {others.map((c) => <Button key={c.id} size="sm" onClick={() => selectCompany(c.id)}>Trocar para {c.name}</Button>)}
+      <Button size="sm" onClick={logout}>Sair</Button>
+    </div>
+  );
+}
+
 export function Shell({ route, children }: { route: Route; go?: (r: Route) => void; children: ReactNode }) {
-  const { state, toasts, scenario } = useDemo();
+  const { state, toasts, scenario, mode, me, role, logout } = useDemo();
   const [demoOpen, setDemoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const active = (r: Route) => route === r || (r === "maquinas" && route.startsWith("maquina-"));
-  const me = state.operators.find((o) => o.id === state.currentUserId);
+  const demoUser = state.operators.find((o) => o.id === state.currentUserId);
+  const nav = mode === "api" ? [...NAV, ...NAV_API] : NAV;
+  const SOON = mode === "api" ? SOON_API : SOON_DEMO;
 
   return (
     <div className="min-h-dvh md:pl-64">
@@ -84,7 +103,7 @@ export function Shell({ route, children }: { route: Route; go?: (r: Route) => vo
       <aside className="hidden md:flex fixed inset-y-0 left-0 w-64 bg-cab text-cab-ink flex-col">
         <div className="px-5 pt-6 pb-5"><Logo light /></div>
         <nav className="flex-1 px-3 flex flex-col gap-1" aria-label="Principal">
-          {NAV.map((n) => (
+          {nav.map((n) => (
             <a key={n.route} href={`#${n.route}`} aria-current={active(n.route) ? "page" : undefined}
               className={cx("flex items-center gap-3 rounded-xl px-3 min-h-11 font-semibold", active(n.route) ? "bg-white/12 text-white shadow-[inset_3px_0_0_#f5b301]" : "text-cab-ink/80 hover:bg-white/6 hover:text-white")}>
               <n.icon />{n.label}
@@ -97,17 +116,28 @@ export function Shell({ route, children }: { route: Route; go?: (r: Route) => vo
             </span>
           ))}
         </nav>
-        <div className="p-4 border-t border-white/10 text-sm">
-          <p className="font-semibold">{me?.name ?? "Usuário demo"}</p>
-          <p className="text-cab-ink/60">Gestora · {state.company.name}</p>
-        </div>
+        {mode === "api" ? (
+          <div className="p-4 border-t border-white/10 text-sm flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold truncate">{me?.name}</p>
+              <p className="text-cab-ink/60">{role ? ROLE_LABEL[role] : ""}</p>
+              <p className="text-cab-ink/60 truncate">{state.company.name}</p>
+            </div>
+            <button onClick={logout} className="shrink-0 underline underline-offset-2 text-cab-ink/80 hover:text-white min-h-11">Sair</button>
+          </div>
+        ) : (
+          <div className="p-4 border-t border-white/10 text-sm">
+            <p className="font-semibold">{demoUser?.name ?? "Usuário demo"}</p>
+            <p className="text-cab-ink/60">Gestora · {state.company.name}</p>
+          </div>
+        )}
       </aside>
 
       {/* Faixa de demonstração */}
-      <div className="bg-diesel text-diesel-ink text-sm font-semibold px-4 py-1.5 flex items-center justify-center gap-3 text-center">
+      {mode === "demo" && <div className="bg-diesel text-diesel-ink text-sm font-semibold px-4 py-1.5 flex items-center justify-center gap-3 text-center">
         <span>Protótipo com dados de demonstração fictícios{scenario !== "normal" && ` · visualizando: ${scenario === "vazio" ? "conta vazia" : "erro de carga"}`}</span>
         <button onClick={() => setDemoOpen(true)} className="underline underline-offset-2 hidden md:inline">opções da demonstração</button>
-      </div>
+      </div>}
 
       {/* Barra superior */}
       <header className="sticky top-0 z-30 bg-paper/95 backdrop-blur border-b border-line">
@@ -129,7 +159,7 @@ export function Shell({ route, children }: { route: Route; go?: (r: Route) => vo
             <span className="text-[12px] font-bold mt-0.5 mb-1.5">Abastecer</span>
           </a>
           <MobileTab n={NAV[3]} active={active("maquinas")} />
-          <button onClick={() => setMoreOpen(true)} className={cx("flex flex-col items-center justify-center gap-0.5 h-full text-[12px] font-semibold", (active("consumo") || active("automacao")) ? "text-ink" : "text-muted")}>
+          <button onClick={() => setMoreOpen(true)} className={cx("flex flex-col items-center justify-center gap-0.5 h-full text-[12px] font-semibold", (active("consumo") || active("automacao") || active("cadastros")) ? "text-ink" : "text-muted")}>
             <IcMais />Mais
           </button>
         </div>
@@ -137,13 +167,12 @@ export function Shell({ route, children }: { route: Route; go?: (r: Route) => vo
 
       <Sheet open={moreOpen} onClose={() => setMoreOpen(false)} title="Mais">
         <div className="flex flex-col gap-2">
-          {[NAV[4], NAV[5]].map((n) => (
+          {nav.slice(4).map((n) => (
             <a key={n.route} href={`#${n.route}`} onClick={() => setMoreOpen(false)} className="flex items-center gap-3 rounded-xl border border-line px-4 min-h-14 font-semibold"><n.icon />{n.label}</a>
           ))}
-          <p className="text-sm text-muted mt-2">Compras, Operadores, Relatórios e Configurações chegam nas próximas fases.</p>
+          <p className="text-sm text-muted mt-2">{SOON.join(", ")} chegam nas próximas fases.</p>
           <hr className="my-3 border-line" />
-          <p className="font-bold">Demonstração</p>
-          <DemoPanel onDone={() => setMoreOpen(false)} />
+          {mode === "api" ? <><p className="font-bold">Conta</p><Account /></> : <><p className="font-bold">Demonstração</p><DemoPanel onDone={() => setMoreOpen(false)} /></>}
         </div>
       </Sheet>
       <Sheet open={demoOpen} onClose={() => setDemoOpen(false)} title="Demonstração">

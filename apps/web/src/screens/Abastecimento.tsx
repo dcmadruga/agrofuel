@@ -1,11 +1,12 @@
 "use client";
 import { useMemo, useState } from "react";
-import { useDemo, useScoped } from "@/data/store";
-import { addRefuel, reverseRefuel, validateRefuel, ValidationError, type RefuelInput } from "@/data/commands";
+import { useDemo, useScoped, personName } from "@/data/store";
+import { validateRefuel, type RefuelInput } from "@/data/commands";
+import { useSubmit } from "@/data/useSubmit";
 import { lastMeter, meterUnit } from "@/domain/consumption";
 import { balancesByTank } from "@/domain/stock";
 import { L, nf, dt, daysAgo } from "@/domain/format";
-import type { ID, Refueling } from "@/domain/types";
+import type { Refueling } from "@/domain/types";
 import { Button, Card, Field, Input, Select, Textarea, PageHeader, Segmented, Badge, Sheet, EmptyState, cx } from "@/components/ui";
 import { IcOk, IcBomba, IcAlerta, IcSetaCurva, IcTrator } from "@/components/icons";
 
@@ -26,7 +27,7 @@ const blank = (): RefuelInput & { litersTxt: string; meterTxt: string } => ({ ma
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/\./g, "").replace(",", ".")));
 
 function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
-  const { state, run, toast } = useDemo();
+  const { state, actions, toast, can, mode } = useDemo();
   const sc = useScoped();
   const [f, setF] = useState(blank);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -45,10 +46,19 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
   const { warnings, overBalance } = validateRefuel(state, input);
   const showJust = machine && machine.meterType !== "nenhum" && input.meter != null && input.meter < last;
 
+  const { busy, submit } = useSubmit((e) => { setErrors(e); setReview(false); });
+  /** Sugere a bomba da fazenda com o mesmo combustível cujo tanque tem mais saldo. */
+  const suggestPump = (farm: string, product: string) =>
+    state.pumps
+      .filter((p) => p.farmId === farm && state.tanks.find((t) => t.id === p.tankId)?.productId === product)
+      .sort((a, b) => (bal[b.tankId] ?? 0) - (bal[a.tankId] ?? 0))[0]?.id ?? "";
   const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); setErrors((e) => { const n = { ...e }; for (const k of Object.keys(patch)) delete n[k.replace("Txt", "")]; return n; }); };
 
+  if (!can("refueling.create")) {
+    return <Card><EmptyState icon={<IcBomba />} title="Seu papel não registra abastecimentos" text="Você pode consultar o histórico. Para registrar, peça ao administrador da empresa." action={<Button onClick={onHistory}>Ver histórico</Button>} /></Card>;
+  }
   if (!machines.length || !sc.pumps.length) {
-    return <Card><EmptyState icon={<IcBomba />} title="Ainda não dá para registrar abastecimentos" text="É preciso ter ao menos uma máquina ativa e uma bomba ligada a um tanque nesta propriedade." action={<a className="font-semibold text-info" href="#maquinas">Ir para Máquinas</a>} /></Card>;
+    return <Card><EmptyState icon={<IcBomba />} title="Ainda não dá para registrar abastecimentos" text="É preciso ter ao menos uma máquina ativa e uma bomba ligada a um tanque nesta propriedade." action={<a className="font-semibold text-info" href={mode === "api" && !sc.pumps.length ? "#cadastros" : "#maquinas"}>{mode === "api" && !sc.pumps.length ? "Ir para Cadastros" : "Ir para Máquinas"}</a>} /></Card>;
   }
 
   if (done) {
@@ -83,16 +93,11 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
     if (Object.keys(errors).length) { toast("Revise os campos destacados.", "erro"); return; }
     setReview(true);
   };
-  const confirm = () => {
-    try {
-      const id = run((s) => addRefuel(s, input)) as ID;
-      setReview(false);
-      setDone({ ...input, id, at: new Date().toISOString(), tankId: state.pumps.find((p) => p.id === f.pumpId)!.tankId, liters: input.liters!, fullTank: f.fullTank, status: "confirmado" } as unknown as Refueling);
-      toast("Abastecimento registrado.");
-    } catch (e) {
-      if (e instanceof ValidationError) { setErrors(e.fields); setReview(false); toast(e.message, "erro"); } else throw e;
-    }
-  };
+  const confirm = () => submit(() => actions.addRefuel(input), (id) => {
+    setReview(false);
+    setDone({ ...input, id, at: new Date().toISOString(), tankId: state.pumps.find((p) => p.id === f.pumpId)!.tankId, liters: input.liters!, fullTank: f.fullTank, status: "confirmado" } as unknown as Refueling);
+    toast("Abastecimento registrado.");
+  });
 
   const pump = state.pumps.find((p) => p.id === f.pumpId);
   return (
@@ -105,7 +110,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Máquina">
               {shown.map((m) => (
                 <button type="button" role="radio" aria-checked={f.machineId === m.id} key={m.id}
-                  onClick={() => set({ machineId: m.id, pumpId: state.pumps.find((p) => p.farmId === m.farmId && state.tanks.find((t) => t.id === p.tankId)?.productId === m.productId)?.id ?? "", operatorId: "" })}
+                  onClick={() => set({ machineId: m.id, pumpId: suggestPump(m.farmId, m.productId), operatorId: "" })}
                   className={cx("text-left rounded-xl border-2 p-3 min-h-[76px]", f.machineId === m.id ? "border-cab bg-cab text-cab-ink" : "border-line bg-white hover:border-muted")}>
                   <span className="block text-lg font-extrabold leading-tight">{m.code}</span>
                   <span className={cx("block text-sm leading-snug", f.machineId === m.id ? "text-cab-ink/80" : "text-muted")}>{m.name}</span>
@@ -188,7 +193,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
       </Card>
 
       <Sheet open={review} onClose={() => setReview(false)} title="Confirmar abastecimento"
-        footer={<><Button onClick={() => setReview(false)}>Voltar e editar</Button><Button variant="primary" onClick={confirm}>Confirmar</Button></>}>
+        footer={<><Button onClick={() => setReview(false)}>Voltar e editar</Button><Button variant="primary" onClick={confirm} disabled={busy}>{busy ? "Gravando…" : "Confirmar"}</Button></>}>
         {machine && pump && (
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
             <dt className="text-muted">Máquina</dt><dd className="font-semibold">{machine.code} · {machine.name}</dd>
@@ -207,7 +212,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
 }
 
 function Historico() {
-  const { state, run, toast } = useDemo();
+  const { state, actions, toast, can } = useDemo();
   const sc = useScoped();
   const [machine, setMachine] = useState("");
   const [op, setOp] = useState("");
@@ -227,10 +232,8 @@ function Historico() {
   const total = rows.filter((r) => r.status === "confirmado").reduce((s, r) => s + r.liters, 0);
   const current = open ? state.refuelings.find((r) => r.id === open.id) ?? open : null;
 
-  const doReverse = () => {
-    try { run((s) => reverseRefuel(s, current!.id, reason)); toast("Estorno registrado. A quantidade voltou ao saldo do tanque."); setReason(""); setErr(""); }
-    catch (e) { if (e instanceof ValidationError) setErr(e.message); else throw e; }
-  };
+  const { busy, submit } = useSubmit((e) => setErr(e.reason ?? Object.values(e)[0] ?? ""));
+  const doReverse = () => submit(() => actions.reverseRefuel(current!.id, reason), () => { toast("Estorno registrado. A quantidade voltou ao saldo do tanque."); setReason(""); setErr(""); });
   const clear = () => { setMachine(""); setOp(""); setPeriod("30"); setStatus(""); };
 
   return (
@@ -275,7 +278,7 @@ function Historico() {
       </Card>
 
       <Sheet open={!!current} onClose={() => setOpen(null)} title="Detalhes do abastecimento"
-        footer={current?.status === "confirmado" ? <Button variant="danger" onClick={doReverse}><IcSetaCurva width={18} />Estornar</Button> : undefined}>
+        footer={current?.status === "confirmado" && can("refueling.reverse") ? <Button variant="danger" onClick={doReverse} disabled={busy}><IcSetaCurva width={18} />{busy ? "Estornando…" : "Estornar"}</Button> : undefined}>
         {current && (() => {
           const m = state.machines.find((x) => x.id === current.machineId)!;
           return (
@@ -295,10 +298,12 @@ function Historico() {
               </dl>
               {current.status === "estornado" && current.reversal ? (
                 <div className="rounded-xl bg-bad-bg text-bad p-3">
-                  <p className="font-bold">Estornado em {dt(current.reversal.at)} por {state.operators.find((o) => o.id === current.reversal!.byId)?.name ?? "usuário"}</p>
+                  <p className="font-bold">Estornado em {dt(current.reversal.at)} por {personName(state, current.reversal.byId)}</p>
                   <p className="text-sm mt-1">{current.reversal.reason}</p>
                   <p className="text-sm mt-1">O registro original é mantido; um movimento de estorno devolveu {L(current.liters)} ao tanque.</p>
                 </div>
+              ) : !can("refueling.reverse") ? (
+                <p className="text-sm text-muted">Correções são feitas por estorno, por gestor ou administrador. O registro original sempre fica no histórico.</p>
               ) : (
                 <Field label="Motivo do estorno" htmlFor="rs" error={err} hint="Obrigatório. O registro original continua no histórico.">
                   <Textarea id="rs" value={reason} onChange={(e) => { setReason(e.target.value); setErr(""); }} error={err} placeholder="Ex.: quantidade digitada errada" />

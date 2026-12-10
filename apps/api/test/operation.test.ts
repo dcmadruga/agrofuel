@@ -17,7 +17,7 @@ async function as(email: string, company: string = C.horizonte) {
 const MARINA = SEED.users.marina.email, PAULO = SEED.users.paulo.email, ANA = SEED.users.ana.email, CARLOS = SEED.users.carlos.email;
 const api = (p: string) => `/api/v1${p}`;
 
-async function balance(tankId: string, email = MARINA, company: string = C.horizonte) {
+async function balance(tankId: string, email: string = MARINA, company: string = C.horizonte) {
   const r = await http().get(api("/stock/balances")).set(await as(email, company)).expect(200);
   return r.body.find((x: { tankId: string }) => x.tankId === tankId).balance as number;
 }
@@ -25,7 +25,7 @@ async function lastMeter(machineId: string) {
   return (await http().get(api(`/machines/${machineId}`)).set(await as(MARINA)).expect(200)).body.lastMeter as number;
 }
 /** Envia um abastecimento e confere o status esperado. */
-async function refuel(body: Record<string, unknown>, status: number, email = MARINA, headers: Record<string, string> = {}) {
+async function refuel(body: Record<string, unknown>, status: number, email: string = MARINA, headers: Record<string, string> = {}) {
   const h = { ...(await as(email)), ...headers };
   const r = await http().post(api("/refuelings")).set(h).send({ operatorId: O.joao, ...body });
   if (status) expect(r.status, JSON.stringify(r.body)).toBe(status);
@@ -86,6 +86,17 @@ describe("compras e recebimentos", () => {
     expect(r.body.balanceAfter).toBe(before + 1990);
     expect(await balance(T.sede)).toBe(before + 1990);
     await http().post(api(`/purchases/${purchaseId}/receive`)).set(await as(PAULO)).send({ tankId: T.sede, receivedLiters: 10 }).expect(409);
+  });
+  it("compra já recebida: registra e dá entrada numa transação só; se o recebimento falha, a compra não fica", async () => {
+    const before = await balance(T.boaVista);
+    const body = { farmId: F.boaVista, supplierId: S.rioVerde, productId: PR.s10, document: "NF-e 777", purchasedLiters: 500, unitPrice: 6.2 };
+    const bad = await http().post(api("/purchases")).set(await as(PAULO)).send({ ...body, receive: { tankId: T.boaVista, receivedLiters: 99999, divergenceReason: "Teste de capacidade estourada" } }).expect(400);
+    expect(bad.body.fields.receivedLiters).toMatch(/capacidade/);
+    const list = (await http().get(api(`/purchases?farmId=${F.boaVista}`)).set(await as(PAULO)).expect(200)).body;
+    expect(list.some((p: { document: string }) => p.document === "NF-e 777")).toBe(false);
+    const r = await http().post(api("/purchases")).set(await as(PAULO)).send({ ...body, receive: { tankId: T.boaVista, receivedLiters: 500 } }).expect(201);
+    expect(r.body).toMatchObject({ status: "recebida", receipt: { receivedLiters: 500 } });
+    expect(await balance(T.boaVista)).toBe(before + 500);
   });
   it("operador não registra compra nem recebimento (403)", async () => {
     await http().post(api("/purchases")).set(await as(ANA)).send({}).expect(403);

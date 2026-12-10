@@ -2,8 +2,12 @@
 
 Plataforma SaaS multiempresa de gestão de combustível e abastecimento agrícola.
 
-**Fase atual:** Fase 3 — fundação técnica (API, banco, autenticação, empresas, fazendas, membros, permissões).
-O protótipo da Fase 2 continua em `apps/web` com dados de demonstração; ele passa a usar a API na Fase 4.
+**Fase atual:** Fase 4 — operação principal: cadastros, compras e recebimentos, livro de estoque,
+transferências, inventário, abastecimentos com estorno, consumo por ciclo de tanque cheio e painel.
+
+O web (`apps/web`) tem dois modos:
+- **demonstração** (padrão): dados fictícios no navegador, publicado como página para avaliação;
+- **conectado**: com `NEXT_PUBLIC_API_URL` definido, pede login, escolhe a empresa e usa a API.
 
 ## Requisitos
 
@@ -19,8 +23,18 @@ npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api
 npm run db:migrate            # aplica as migrations
 npm run db:seed               # duas empresas fictícias para desenvolvimento
 npm run dev:api               # http://localhost:4000/api/v1
-npm run dev:web               # protótipo em http://localhost:3000
+npm run dev:web               # demonstração em http://localhost:3000
 ```
+
+Web conectado à API (em outro terminal, com a API rodando):
+
+```bash
+echo "NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1" > apps/web/.env.local
+npm run dev:web               # http://localhost:3000: tela de login com as contas fictícias do seed
+```
+
+Contas fictícias do seed: `marina@horizonte.demo` (administradora), `paulo@horizonte.demo` (responsável pelo
+combustível), `ana@horizonte.demo` (operadora, só Sítio Boa Vista) e `carlos@vizinha.demo` (outra empresa).
 
 Sem Docker: rode `infra/postgres/init.sql` como superusuário no seu Postgres.
 
@@ -36,15 +50,18 @@ curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-compan
 
 ```bash
 npm test     # domínio, API (com Postgres real, banco agrofuel_test) e protótipo
-npm run e2e -w agrofuel-web   # fluxos do protótipo no navegador (precisa do Chrome e de npm start -w agrofuel-web)
+npm run e2e -w agrofuel-web       # demonstração no navegador (Chrome; web exportada em :4500)
+npm run e2e:api -w agrofuel-web   # modo conectado (API em :4000 com WEB_ORIGIN=http://localhost:4600,
+                                  # seed recém-rodado, web exportada com NEXT_PUBLIC_API_URL servida em :4600)
 ```
 
 ## Estrutura
 
 ```
-apps/api/            NestJS: auth, tenancy (empresa + papel + fazendas), me, companies, farms, members, audit-logs
-apps/web/            Next.js: protótipo navegável (Fase 2)
-packages/domain/     papéis, permissões e esquemas Zod compartilhados
+apps/api/            NestJS: auth, tenancy, empresas, fazendas, membros, auditoria, cadastros, compras,
+                     estoque, abastecimentos e relatórios
+apps/web/            Next.js: telas (modo demonstração ou conectado à API)
+packages/domain/     papéis, permissões, esquemas Zod e cálculo de consumo, compartilhados
 packages/db/         schema Prisma, migrations (incl. Row Level Security), seed
 infra/postgres/      criação dos papéis do banco
 docs/                arquitetura, API e status

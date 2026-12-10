@@ -10,18 +10,22 @@ import { Estoque } from "@/screens/Estoque";
 import { Maquinas, MaquinaDetalhe } from "@/screens/Maquinas";
 import { Consumo } from "@/screens/Consumo";
 import { Automacao } from "@/screens/Automacao";
+import { Cadastros } from "@/screens/Cadastros";
+import { Login, ChooseCompany } from "./Login";
 
 function Screens() {
   const { route, go } = useHashRoute();
-  const { status, retry } = useDemo();
+  const { status, retry, mode, error, logout } = useDemo();
+  if (status === "login") return <Login />;
+  if (status === "choose-company") return <ChooseCompany />;
   let body;
   if (status === "loading") body = <Loading />;
   else if (status === "error") body = (
     <Card className="p-8 max-w-xl mx-auto mt-6 text-center flex flex-col items-center gap-3">
       <span className="text-bad"><IcAlerta width={36} height={36} /></span>
       <h1 className="text-2xl font-extrabold">Não foi possível carregar os dados</h1>
-      <p className="text-muted">Verifique a conexão e tente de novo. Nenhum registro foi perdido. (Erro simulado pelo modo de demonstração.)</p>
-      <Button variant="dark" onClick={retry}>Tentar novamente</Button>
+      <p className="text-muted">Verifique a conexão e tente de novo. Nenhum registro foi perdido. {mode === "demo" ? "(Erro simulado pelo modo de demonstração.)" : error && `Detalhe: ${error}`}</p>
+      <div className="flex gap-2"><Button variant="dark" onClick={retry}>Tentar novamente</Button>{mode === "api" && <Button onClick={logout}>Sair</Button>}</div>
     </Card>
   );
   else if (route === "painel") body = <Painel go={go} />;
@@ -30,7 +34,9 @@ function Screens() {
   else if (route === "maquinas") body = <Maquinas go={go} />;
   else if (route.startsWith("maquina-")) body = <MaquinaDetalhe id={route.slice("maquina-".length)} />;
   else if (route === "consumo") body = <Consumo />;
-  else body = <Automacao />;
+  else if (route === "cadastros" && mode === "api") body = <Cadastros />;
+  else if (route === "automacao") body = <Automacao />;
+  else body = <Painel go={go} />;
   return <Shell route={route} go={go}>{body}</Shell>;
 }
 

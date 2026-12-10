@@ -40,14 +40,16 @@ export type MovementType =
   | "transferencia_entrada"
   | "ajuste_positivo"
   | "ajuste_negativo"
-  | "estorno";
+  | "estorno"
+  /** Só no modo conectado: resume o histórico mais antigo que não foi carregado. */
+  | "saldo_anterior";
 
 /** Livro de movimentações: só recebe inserções. O saldo é a soma de `liters`. */
 export interface StockMovement {
   id: ID; farmId: ID; tankId: ID; type: MovementType;
   liters: number; // com sinal: + entra no tanque, - sai
   at: string; byId: ID; reason?: string;
-  ref: { kind: "abastecimento" | "recebimento" | "transferencia" | "inventario" | "estorno"; id: ID };
+  ref: { kind: "abastecimento" | "recebimento" | "transferencia" | "inventario" | "estorno" | "historico"; id: ID };
   reversesId?: ID; linkedId?: ID;
 }
 
@@ -104,4 +106,8 @@ export interface DemoState {
   farmSettings: Record<ID, FarmSettings>;
   /** Usuário fictício "logado" no protótipo. */
   currentUserId: ID;
+  /** Modo conectado: fornecedores cadastrados (no protótipo o fornecedor é texto livre). */
+  suppliers?: { id: ID; name: string; active: boolean }[];
+  /** Modo conectado: nomes dos usuários da empresa, para mostrar quem fez cada registro. */
+  userNames?: Record<ID, string>;
 }

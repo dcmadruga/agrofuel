@@ -38,10 +38,35 @@ Documento completo: "AgroFuel — Fase 1: Descoberta e arquitetura" (Claude Doc 
 - Prisma 7.10 (estável; a 8 ainda é RC) com adaptador `pg`.
 - Fora do RLS: `users` (identidade global); a API só expõe usuários através dos vínculos da empresa.
 
+## Operação (Fase 4)
+
+- Saldo nunca é coluna: é `SUM(stock_movements.liters)` do tanque. Toda escrita de estoque trava a linha do tanque
+  (`SELECT ... FOR UPDATE`) antes de ler o saldo, então pedidos simultâneos não passam do saldo (teste com 5 pedidos paralelos).
+- Abastecimento grava, na mesma transação: movimento de saída, registro do abastecimento, leitura do medidor e auditoria.
+- Imutabilidade no banco (vale até para quem acessa fora da API):
+  - `stock_movements`, `fuel_receipts`, `transfers`, `inventory_counts`, `machine_meter_readings`: só INSERT (permissão e trigger);
+  - `refuelings`: a única alteração aceita é confirmado → estornado, com os dados do estorno;
+  - `fuel_purchases`: só muda de pendente para recebida ou cancelada;
+  - `reverses_id` único: um movimento só pode ser estornado uma vez; sinal da quantidade conferido por CHECK conforme o tipo.
+- Chaves estrangeiras compostas `(company_id, id)` e `(farm_id, id)`: uma bomba não aponta para tanque de outra fazenda,
+  um tanque não usa produto de outra empresa, e assim por diante, mesmo se a API errar.
+- Leitura de medidor de abastecimento estornado deixa de valer para a "última leitura".
+- Consumo por ciclo de tanque cheio e custo médio ponderado ficam em `packages/domain` (usados pela API).
+- Compra e recebimento são etapas separadas (a entrada só nasce no recebimento). A tela de recebimento usa
+  `POST /purchases` com `receive`, que faz as duas coisas numa transação; se o recebimento falha, a compra não fica.
+
+### Web conectado
+
+- O mesmo app atende os dois modos. `src/data/actions.ts` define as ações das telas; na demonstração elas gravam em memória,
+  no modo conectado chamam a API e recarregam os dados (`src/data/remote.ts`). O servidor é a fonte da verdade.
+- O navegador carrega até 500 movimentos por tanque; o restante vira uma linha "saldo anterior", e o saldo continua exato.
+  Paginação no servidor entra quando o volume pedir.
+- Continua como exportação estática (hospedagem simples); a API libera a origem do web por CORS (`WEB_ORIGIN`).
+- Login: nesta fase só o login de desenvolvimento. O login de produção (Supabase Auth) entra quando o projeto Supabase existir.
+
 ## Protótipo (Fase 2)
 
 - Exportação estática com rotas por hash (`#painel`, `#estoque`...), para ser publicado como página.
-  Na Fase 3 a configuração `output: "export"` sai e a aplicação volta ao modo servidor.
 - `src/data/store.tsx` expõe o mesmo contrato que o cliente da API terá; as telas não mudam.
 - Consumo calculado por ciclo de tanque cheio (`src/domain/consumption.ts`).
 

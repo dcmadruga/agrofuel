@@ -1,5 +1,34 @@
 # Status
 
+## Fase 4 — operação principal (concluída neste branch)
+
+- Banco: produtos, atividades, fornecedores, operadores, tanques, bombas, máquinas, leituras de medidor, compras,
+  recebimentos, livro de estoque, abastecimentos, transferências e inventários, com RLS, imutabilidade e chaves compostas.
+- API: cadastros (sem exclusão, com inativação), compra e recebimento, saldos e extrato, transferência, inventário com
+  ajuste autorizado, abastecimento com regra de saldo por fazenda, leitura com justificativa, `Idempotency-Key`, estorno,
+  consumo por ciclo de tanque cheio com custo médio, painel e exportação CSV.
+- Web: modo conectado com login de desenvolvimento, escolha de empresa, tela de Cadastros, todas as telas usando a API
+  e botões que aparecem conforme o papel. O modo demonstração continua igual.
+- Testes: 55 de API e banco (34 novos: estoque, permissões, concorrência, idempotência, isolamento e integridade no banco),
+  16 de domínio, 11 do web, 49 verificações e2e da demonstração e 28 do modo conectado.
+
+Decisões adotadas por padrão (podem mudar):
+- Custo: média ponderada das entradas.
+- Divergência de inventário sinalizada acima de 0,5%; divergência de recebimento sempre exige justificativa.
+- Atividade opcional no abastecimento; safra e talhão ainda não entram.
+- Permissões por papel conforme `docs/api.md` (ajuste de estoque e estorno: gestor e admin).
+- Transferência só entre tanques da mesma fazenda.
+
+Pendente:
+- Login de produção (Supabase Auth), hospedagem e região dos dados, backup.
+- Telas de usuários e acessos, compras pendentes (registrar antes de chegar), relatórios com exportação pela tela,
+  safras e talhões, consumo por hectare.
+- Paginação no servidor para empresas com histórico muito grande.
+
+Riscos:
+- Consumo depende de o operador marcar "tanque cheio" corretamente.
+- Abastecimento com data retroativa é comparado com a última leitura conhecida, não com a leitura daquela data.
+
 ## Fase 3 — fundação técnica (concluída neste branch)
 
 - API NestJS com autenticação (Supabase JWKS ou HS256 local), empresas, fazendas (com regra de saldo insuficiente),
