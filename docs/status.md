@@ -8,8 +8,10 @@
   Automação (cadastro de dispositivos sem conexão, exemplo ilustrativo).
 - Validações: saldo, capacidade, produto da bomba × máquina, leitura menor exige justificativa, divergência de recebimento
   exige justificativa, estorno e ajuste exigem motivo, código de máquina único.
+- Regra por fazenda para saldo insuficiente (Estoque, Regras): bloquear ou liberar com justificativa;
+  liberação registra o saldo anterior e o motivo, gera saldo negativo com alerta e entrada na auditoria.
 - Estados: carregamento, vazio e erro (menu Demonstração), filtro por fazenda, layout celular e desktop.
-- Testes: 10 unitários (domínio) e 43 verificações e2e em 375 px e 1440 px.
+- Testes: 11 unitários (domínio) e 48 verificações e2e em 375 px e 1440 px.
 
 ## Pendente (próximas fases)
 
@@ -19,7 +21,7 @@
 
 ## Decisões em aberto
 
-- Política de saldo insuficiente (protótipo bloqueia), método de custo (protótipo usa média ponderada),
+- Padrão da regra de saldo insuficiente em fazendas novas (protótipo: bloquear), quem pode alterá-la (Fase 3), método de custo (protótipo usa média ponderada),
   tolerância de divergência (protótipo usa 0,5%), obrigatoriedade de atividade/safra/talhão.
 - Fabricante do equipamento piloto, hospedagem e região dos dados, requisitos fiscais, planos comerciais.
 

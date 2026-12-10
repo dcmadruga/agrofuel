@@ -13,6 +13,11 @@ export interface FuelProduct { id: ID; name: string; unit: "L" }
 export interface Operator { id: ID; farmIds: ID[]; name: string; role: "operador" | "motorista" | "responsavel" | "gestor" }
 export interface Activity { id: ID; name: string }
 
+/** O que fazer quando o abastecimento pede mais do que o saldo calculado do tanque. */
+export type InsufficientBalancePolicy = "bloquear" | "liberar_com_justificativa";
+export interface FarmSettings { insufficientBalance: InsufficientBalancePolicy }
+export const defaultFarmSettings: FarmSettings = { insufficientBalance: "bloquear" };
+
 export interface Tank {
   id: ID; farmId: ID; name: string; productId: ID;
   capacity: number; minLevel: number; location: string;
@@ -50,6 +55,8 @@ export interface Refueling {
   liters: number; meter: number | null; fullTank: boolean; activityId?: ID;
   at: string; source: RecordSource; notes?: string; meterJustification?: string;
   movementId: ID; status: "confirmado" | "estornado";
+  /** Preenchido quando o abastecimento foi liberado acima do saldo calculado. */
+  balanceOverride?: { balanceBefore: number; justification: string };
   reversal?: { at: string; byId: ID; reason: string; movementId: ID };
 }
 
@@ -92,6 +99,8 @@ export interface DemoState {
   inventories: InventoryCount[];
   devices: Device[];
   audit: AuditEntry[];
+  /** Configurações operacionais por propriedade. */
+  farmSettings: Record<ID, FarmSettings>;
   /** Usuário fictício "logado" no protótipo. */
   currentUserId: ID;
 }

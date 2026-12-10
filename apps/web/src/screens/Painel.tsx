@@ -35,7 +35,8 @@ export function Painel({ go }: { go: (r: Route) => void }) {
 
   const alerts = useMemo(() => {
     const a: { tone: "bad" | "warn" | "info"; title: string; text: string; route: Route }[] = [];
-    for (const t of sc.tanks) if ((bal[t.id] ?? 0) < t.minLevel) a.push({ tone: "bad", title: `Estoque baixo: ${t.name}`, text: `${L(bal[t.id])} de ${L(t.capacity)} · mínimo ${L(t.minLevel)}`, route: "estoque" });
+    for (const t of sc.tanks) if ((bal[t.id] ?? 0) < 0) a.push({ tone: "bad", title: `Saldo negativo: ${t.name}`, text: `${L(bal[t.id])} no saldo calculado, por abastecimento liberado acima do saldo. Registre o recebimento pendente ou faça um inventário.`, route: "estoque" });
+    for (const t of sc.tanks) if ((bal[t.id] ?? 0) >= 0 && (bal[t.id] ?? 0) < t.minLevel) a.push({ tone: "bad", title: `Estoque baixo: ${t.name}`, text: `${L(bal[t.id])} de ${L(t.capacity)} · mínimo ${L(t.minLevel)}`, route: "estoque" });
     for (const t of sc.tanks) {
       const last = sc.inventories.filter((i) => i.tankId === t.id).sort((x, y) => y.at.localeCompare(x.at))[0];
       if (last && !last.adjustmentMovementId && last.calculated > 0 && Math.abs(last.measured - last.calculated) / last.calculated > TOL)

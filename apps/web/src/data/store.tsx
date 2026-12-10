@@ -31,7 +31,8 @@ function load(): DemoState | null {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as DemoState;
-    return s.version === DEMO_VERSION ? s : null;
+    if (s.version !== DEMO_VERSION) return null;
+    return { ...s, farmSettings: s.farmSettings ?? {} }; // dados salvos antes desta configuração
   } catch { return null; }
 }
 function save(s: DemoState) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* sem armazenamento: segue em memória */ } }

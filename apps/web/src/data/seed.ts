@@ -213,6 +213,7 @@ export function buildDemoState(today = new Date()): DemoState {
       { id: "d-2", farmId: "f-sc", name: "Sensor de nível do Tanque Sede", kind: "sensor_nivel", tankId: "t-sede", manufacturer: "A definir (equipamento piloto)", model: "A definir", serial: "—", protocol: "A definir", createdAt: at(DAYS - 5, 9, 20) },
     ],
     audit,
+    farmSettings: { "f-sc": { insufficientBalance: "bloquear" }, "f-bv": { insufficientBalance: "bloquear" } },
     currentUserId: "u-gestor",
   };
 }

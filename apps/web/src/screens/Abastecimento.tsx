@@ -22,7 +22,7 @@ export function Abastecimento() {
   );
 }
 
-const blank = (): RefuelInput & { litersTxt: string; meterTxt: string } => ({ machineId: "", operatorId: "", pumpId: "", liters: null, meter: null, fullTank: true, activityId: "", notes: "", meterJustification: "", litersTxt: "", meterTxt: "" });
+const blank = (): RefuelInput & { litersTxt: string; meterTxt: string } => ({ machineId: "", operatorId: "", pumpId: "", liters: null, meter: null, fullTank: true, activityId: "", notes: "", meterJustification: "", balanceJustification: "", litersTxt: "", meterTxt: "" });
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/\./g, "").replace(",", ".")));
 
 function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
@@ -42,7 +42,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
   const ops = sc.operators.filter((o) => !machine || o.farmIds.includes(machine.farmId));
   const last = machine ? lastMeter(machine, state.refuelings) : 0;
   const input: RefuelInput = { ...f, liters: num(f.litersTxt), meter: num(f.meterTxt) };
-  const { warnings } = validateRefuel(state, input);
+  const { warnings, overBalance } = validateRefuel(state, input);
   const showJust = machine && machine.meterType !== "nenhum" && input.meter != null && input.meter < last;
 
   const set = (patch: Partial<typeof f>) => { setF((x) => ({ ...x, ...patch })); setErrors((e) => { const n = { ...e }; for (const k of Object.keys(patch)) delete n[k.replace("Txt", "")]; return n; }); };
@@ -146,6 +146,11 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
               <Textarea id="just" value={f.meterJustification} onChange={(e) => set({ meterJustification: e.target.value })} placeholder="Ex.: horímetro trocado na manutenção" />
             </Field>
           )}
+          {overBalance && (
+            <Field label="Justificativa para abastecer acima do saldo" required htmlFor="bj" error={errors.balanceJustification} hint="Liberado pela regra de estoque da fazenda. Fica registrado na auditoria.">
+              <Textarea id="bj" value={f.balanceJustification} onChange={(e) => set({ balanceJustification: e.target.value })} error={errors.balanceJustification} placeholder="Ex.: recebimento de hoje ainda não lançado" />
+            </Field>
+          )}
           {warnings.map((w) => <p key={w} className="flex gap-2 rounded-xl bg-warn-bg text-warn p-3 font-medium"><IcAlerta className="shrink-0" />{w}</p>)}
 
           <label className="flex items-center gap-3 rounded-xl border border-line p-3 cursor-pointer min-h-14">
@@ -175,7 +180,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
       <Card className="p-5 hidden lg:block">
         <h2 className="font-bold mb-2">Como o registro é validado</h2>
         <ul className="text-sm text-muted list-disc pl-5 flex flex-col gap-1.5">
-          <li>Quantidade não pode passar do saldo calculado do tanque.</li>
+          <li>Acima do saldo calculado: bloqueia ou libera com justificativa, conforme a regra da fazenda (Estoque, Regras).</li>
           <li>Combustível da bomba precisa ser o mesmo da máquina.</li>
           <li>Leitura menor que a anterior só com justificativa.</li>
           <li>Registro confirmado não é apagado: correção é por estorno.</li>
@@ -192,7 +197,8 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
             <dt className="text-muted">Quantidade</dt><dd className="text-2xl font-extrabold tnum">{L(input.liters ?? 0)}</dd>
             {machine.meterType !== "nenhum" && <><dt className="text-muted">Medidor</dt><dd className="tnum">{nf(input.meter ?? 0, 1)} {meterUnit(machine)} <span className="text-muted">(+{nf((input.meter ?? 0) - last, 1)})</span></dd></>}
             <dt className="text-muted">Tanque cheio</dt><dd>{f.fullTank ? "Sim" : "Não"}</dd>
-            <dt className="text-muted">Saldo após</dt><dd className="tnum">{L(bal[pump.tankId] - (input.liters ?? 0))}</dd>
+            <dt className="text-muted">Saldo após</dt><dd className={cx("tnum", bal[pump.tankId] - (input.liters ?? 0) < 0 && "text-bad font-bold")}>{L(bal[pump.tankId] - (input.liters ?? 0))}</dd>
+            {overBalance && <><dt className="text-muted">Liberação</dt><dd>{f.balanceJustification}</dd></>}
           </dl>
         )}
       </Sheet>
@@ -257,7 +263,7 @@ function Historico() {
                       <td className="md:p-3 hidden md:table-cell">{state.pumps.find((p) => p.id === r.pumpId)?.name}</td>
                       <td className="md:p-3 hidden md:table-cell text-right tnum">{r.meter != null ? `${nf(r.meter, 1)} ${meterUnit(m)}` : "—"}</td>
                       <td className={cx("md:p-3 text-right tnum font-bold order-1 md:order-none", r.status === "estornado" && "line-through text-muted")}>{L(r.liters)}</td>
-                      <td className="md:p-3 order-2 md:order-none text-right md:text-left">{r.status === "estornado" ? <Badge tone="bad">estornado</Badge> : r.fullTank ? <Badge tone="ok">tanque cheio</Badge> : <Badge>parcial</Badge>}</td>
+                      <td className="md:p-3 order-2 md:order-none text-right md:text-left"><span className="inline-flex flex-wrap gap-1 justify-end">{r.status === "estornado" ? <Badge tone="bad">estornado</Badge> : r.fullTank ? <Badge tone="ok">tanque cheio</Badge> : <Badge>parcial</Badge>}{r.balanceOverride && <Badge tone="warn">acima do saldo</Badge>}</span></td>
                     </tr>
                   );
                 })}
@@ -285,6 +291,7 @@ function Historico() {
                 <dt className="text-muted">Origem do registro</dt><dd>Manual</dd>
                 {current.meterJustification && <><dt className="text-muted">Justificativa</dt><dd>{current.meterJustification}</dd></>}
                 {current.notes && <><dt className="text-muted">Observações</dt><dd>{current.notes}</dd></>}
+                {current.balanceOverride && <><dt className="text-muted">Acima do saldo</dt><dd className="text-warn">Saldo do tanque era {L(current.balanceOverride.balanceBefore)}. Motivo: {current.balanceOverride.justification}</dd></>}
               </dl>
               {current.status === "estornado" && current.reversal ? (
                 <div className="rounded-xl bg-bad-bg text-bad p-3">

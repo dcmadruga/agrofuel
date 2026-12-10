@@ -1,15 +1,16 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useDemo, useScoped } from "@/data/store";
-import { addReceipt, addTransfer, addInventory, ValidationError } from "@/data/commands";
+import { addReceipt, addTransfer, addInventory, setFarmSettings, farmSettings, ValidationError } from "@/data/commands";
+import type { InsufficientBalancePolicy } from "@/domain/types";
 import { balancesByTank, statement, movementLabel } from "@/domain/stock";
 import { L, nf, dt, daysAgo, brl } from "@/domain/format";
 import type { MovementType, InventoryCount } from "@/domain/types";
 import { Button, Card, Field, Input, Select, Textarea, PageHeader, Badge, Sheet, EmptyState, Level, cx } from "@/components/ui";
-import { IcEntrada, IcTransfer, IcRegua, IcTanque } from "@/components/icons";
+import { IcEntrada, IcTransfer, IcRegua, IcTanque, IcEngrenagem } from "@/components/icons";
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/\./g, "").replace(",", ".")));
-type Dlg = null | "entrada" | "transferencia" | "inventario";
+type Dlg = null | "entrada" | "transferencia" | "inventario" | "regras";
 
 export function Estoque() {
   const { state } = useDemo();
@@ -39,6 +40,7 @@ export function Estoque() {
           <Button variant="dark" onClick={() => setDlg("entrada")}><IcEntrada width={18} />Recebimento</Button>
           <Button onClick={() => setDlg("transferencia")}><IcTransfer width={18} />Transferência</Button>
           <Button onClick={() => setDlg("inventario")}><IcRegua width={18} />Inventário</Button>
+          <Button variant="ghost" onClick={() => setDlg("regras")}><IcEngrenagem width={18} />Regras</Button>
         </>} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -52,9 +54,9 @@ export function Estoque() {
                   <p className="font-bold text-lg">{t.name}</p>
                   <p className="text-sm text-muted">{state.products.find((p) => p.id === t.productId)?.name} · {t.location} · {state.farms.find((f) => f.id === t.farmId)?.name}</p>
                 </div>
-                {b < t.minLevel ? <Badge tone="bad">abaixo do mínimo</Badge> : <Badge tone="ok">normal</Badge>}
+                {b < 0 ? <Badge tone="bad">saldo negativo</Badge> : b < t.minLevel ? <Badge tone="bad">abaixo do mínimo</Badge> : <Badge tone="ok">normal</Badge>}
               </div>
-              <p className="tnum text-[34px] font-extrabold leading-none mt-4">{nf(b)}<span className="text-lg text-muted font-bold"> L</span></p>
+              <p className={cx("tnum text-[34px] font-extrabold leading-none mt-4", b < 0 && "text-bad")}>{nf(b)}<span className="text-lg text-muted font-bold"> L</span></p>
               <p className="text-sm text-muted mb-3">de {nf(t.capacity)} L · mínimo {nf(t.minLevel)} L · livre {nf(t.capacity - b)} L</p>
               <Level value={b} capacity={t.capacity} min={t.minLevel} />
               <div className="flex items-center justify-between mt-4 gap-2">
@@ -105,6 +107,7 @@ export function Estoque() {
 
       <EntradaDlg key={"e" + tankId} open={dlg === "entrada"} onClose={() => setDlg(null)} defaultTank={tankId} />
       <TransferDlg open={dlg === "transferencia"} onClose={() => setDlg(null)} />
+      <RegrasDlg open={dlg === "regras"} onClose={() => setDlg(null)} />
       <InventarioDlg key={"i" + tankId} open={dlg === "inventario"} onClose={() => setDlg(null)} defaultTank={tankId} />
     </>
   );
@@ -177,6 +180,41 @@ function TransferDlg({ open, onClose }: { open: boolean; onClose: () => void }) 
         <Field label="Destino" required htmlFor="tt" error={e.toTankId}><Select id="tt" value={f.to} onChange={(x) => set({ to: x.target.value })} error={e.toTankId}><option value="">Selecione</option>{sc.tanks.map((t) => <option key={t.id} value={t.id}>{t.name} · livre {L(t.capacity - bal[t.id])}</option>)}</Select></Field>
         <Field label="Litros" required htmlFor="tl" error={e.liters}><Input id="tl" inputMode="decimal" value={f.liters} onChange={(x) => set({ liters: x.target.value })} error={e.liters} /></Field>
         <Field label="Motivo (opcional)" htmlFor="tm"><Input id="tm" value={f.reason} onChange={(x) => set({ reason: x.target.value })} /></Field>
+      </div>
+    </Sheet>
+  );
+}
+
+function RegrasDlg({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { state, run, toast } = useDemo();
+  const sc = useScoped();
+  const [draft, setDraft] = useState<Record<string, InsufficientBalancePolicy>>({});
+  const value = (farmId: string) => draft[farmId] ?? farmSettings(state, farmId).insufficientBalance;
+  const close = () => { setDraft({}); onClose(); };
+  const save = () => {
+    run((s) => Object.entries(draft).reduce((acc, [farmId, p]) => setFarmSettings(acc, farmId, { ...farmSettings(acc, farmId), insufficientBalance: p }), s));
+    toast("Regras de estoque salvas."); close();
+  };
+  return (
+    <Sheet open={open} onClose={close} title="Regras de estoque" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save}>Salvar regras</Button></>}>
+      <p className="text-muted mb-4">Defina, por propriedade, o que acontece quando um abastecimento pede mais do que o saldo calculado do tanque. Toda mudança fica na auditoria.</p>
+      <div className="flex flex-col gap-5">
+        {sc.farms.map((farm) => (
+          <fieldset key={farm.id} className="rounded-xl border border-line p-4">
+            <legend className="px-1 font-bold">{farm.name}</legend>
+            <div className="flex flex-col gap-2 mt-1" role="radiogroup" aria-label={`Saldo insuficiente em ${farm.name}`}>
+              {([
+                ["bloquear", "Bloquear", "O abastecimento não é registrado enquanto não houver saldo."],
+                ["liberar_com_justificativa", "Liberar com justificativa", "Permite registrar acima do saldo, com motivo obrigatório. O saldo fica negativo e gera alerta até o recebimento ou inventário."],
+              ] as const).map(([v, label, text]) => (
+                <label key={v} className={cx("flex gap-3 rounded-xl border-2 p-3 cursor-pointer", value(farm.id) === v ? "border-cab bg-paper" : "border-line")}>
+                  <input type="radio" name={`pol-${farm.id}`} value={v} checked={value(farm.id) === v} onChange={() => setDraft((d) => ({ ...d, [farm.id]: v }))} className="mt-1 size-5 accent-[#143423]" />
+                  <span><span className="font-semibold block">{label}</span><span className="text-sm text-muted">{text}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
       </div>
     </Sheet>
   );
