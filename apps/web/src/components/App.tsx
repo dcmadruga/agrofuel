@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import { DemoProvider, useDemo } from "@/data/store";
 import { Shell } from "./Shell";
 import { useHashRoute } from "./router";
@@ -16,6 +17,7 @@ import { Login, ChooseCompany } from "./Login";
 function Screens() {
   const { route, go } = useHashRoute();
   const { status, retry, mode, error, logout } = useDemo();
+  useServiceWorker(mode === "api");
   if (status === "login") return <Login />;
   if (status === "choose-company") return <ChooseCompany />;
   let body;
@@ -48,6 +50,14 @@ function Loading() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4"><div className="skeleton h-64 lg:col-span-2" /><div className="skeleton h-64" /></div>
     </div>
   );
+}
+
+/** Modo conectado: registra o service worker para o app abrir sem internet. A demonstração não usa. */
+function useServiceWorker(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("sw.js").catch(() => { /* sem service worker o app funciona, só não abre offline */ });
+  }, [enabled]);
 }
 
 export function App() {

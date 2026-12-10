@@ -4,6 +4,8 @@ import { ValidationError } from "./commands";
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/$/, "");
 export const API_MODE = API_URL !== "";
 
+export const isNetworkError = (e: unknown) => e instanceof ApiError && e.status === 0;
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public fields?: Record<string, string>) { super(message); }
 }
@@ -18,8 +20,12 @@ export class Api {
 
   async req<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
+    // Rede de campo costuma travar em vez de falhar: sem resposta em 15 s, conta como sem conexão.
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 15_000);
     try {
       res = await fetch(`${API_URL}${path}`, {
+        signal: abort.signal,
         method,
         headers: {
           authorization: `Bearer ${this.token}`,
@@ -31,7 +37,7 @@ export class Api {
       });
     } catch {
       throw new ApiError(0, "network", "Sem conexão com o servidor. Confira a internet e tente de novo.");
-    }
+    } finally { clearTimeout(timer); }
     if (res.status === 401) this.onUnauthorized?.();
     const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
     if (!res.ok) throw new ApiError(res.status, data?.code ?? "error", data?.message ?? `Erro ${res.status}`, data?.fields);

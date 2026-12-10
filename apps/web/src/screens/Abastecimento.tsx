@@ -16,8 +16,9 @@ export function Abastecimento() {
   const [tab, setTab] = useState<Tab>("novo");
   return (
     <>
-      <PageHeader title="Abastecimento" subtitle="Registro manual. Integração com medidores fica para a Fase 5."
+      <PageHeader title="Abastecimento" subtitle="Registro manual. Eventos de medidores entram pela Automação."
         actions={<Segmented label="Seção" value={tab} onChange={setTab} options={[{ value: "novo", label: "Registrar" }, { value: "historico", label: "Histórico" }]} />} />
+      <FilaOffline />
       {tab === "novo" ? <NovoAbastecimento onHistory={() => setTab("historico")} /> : <Historico />}
     </>
   );
@@ -33,6 +34,7 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
   const [done, setDone] = useState<Refueling | null>(null);
+  const [queued, setQueued] = useState(false);
   const [q, setQ] = useState("");
   const bal = useMemo(() => balancesByTank(state), [state]);
 
@@ -67,17 +69,22 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
     const t = state.tanks.find((x) => x.id === done.tankId)!;
     return (
       <Card className="p-6 max-w-xl">
-        <div className="flex items-center gap-3 text-ok"><IcOk width={32} height={32} /><h2 className="text-2xl font-extrabold">Abastecimento registrado</h2></div>
+        {queued ? (
+          <div className="flex items-center gap-3 text-warn"><IcAlerta width={32} height={32} /><h2 className="text-2xl font-extrabold">Guardado neste aparelho</h2></div>
+        ) : (
+          <div className="flex items-center gap-3 text-ok"><IcOk width={32} height={32} /><h2 className="text-2xl font-extrabold">Abastecimento registrado</h2></div>
+        )}
+        {queued && <p className="mt-2 text-[15px]">Sem internet agora. O registro será enviado sozinho quando a conexão voltar, sem risco de duplicar. Até lá, ele não aparece no saldo nem no histórico.</p>}
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 mt-5 text-[15px]">
           <dt className="text-muted">Máquina</dt><dd className="font-semibold">{m.code} · {m.name}</dd>
           <dt className="text-muted">Quantidade</dt><dd className="font-semibold tnum">{L(done.liters)} {done.fullTank ? "(tanque cheio)" : "(parcial)"}</dd>
           {done.meter != null && <><dt className="text-muted">Medidor</dt><dd className="tnum">{nf(done.meter, 1)} {meterUnit(m)}</dd></>}
           <dt className="text-muted">Origem</dt><dd>{p.name} · {t.name}</dd>
-          <dt className="text-muted">Saldo do tanque</dt><dd className="tnum">{L(bal[t.id])}</dd>
+          {!queued && <><dt className="text-muted">Saldo do tanque</dt><dd className="tnum">{L(bal[t.id])}</dd></>}
           <dt className="text-muted">Data</dt><dd>{dt(done.at)}</dd>
-          <dt className="text-muted">Registro</dt><dd className="font-mono text-sm">{done.id}</dd>
+          <dt className="text-muted">{queued ? "Código na fila" : "Registro"}</dt><dd className="font-mono text-sm break-all">{done.id}</dd>
         </dl>
-        <p className="text-sm text-muted mt-4">Saída de estoque gravada junto com o abastecimento. Para corrigir, use o estorno no histórico.</p>
+        {!queued && <p className="text-sm text-muted mt-4">Saída de estoque gravada junto com o abastecimento. Para corrigir, use o estorno no histórico.</p>}
         <div className="flex flex-wrap gap-2 mt-6">
           <Button variant="primary" size="lg" onClick={() => { setDone(null); setF(blank()); }}>Novo abastecimento</Button>
           <Button size="lg" onClick={onHistory}>Ver histórico</Button>
@@ -93,10 +100,11 @@ function NovoAbastecimento({ onHistory }: { onHistory: () => void }) {
     if (Object.keys(errors).length) { toast("Revise os campos destacados.", "erro"); return; }
     setReview(true);
   };
-  const confirm = () => submit(() => actions.addRefuel(input), (id) => {
+  const confirm = () => submit(() => actions.addRefuel(input), ({ id, queued }) => {
     setReview(false);
+    setQueued(!!queued);
     setDone({ ...input, id, at: new Date().toISOString(), tankId: state.pumps.find((p) => p.id === f.pumpId)!.tankId, liters: input.liters!, fullTank: f.fullTank, status: "confirmado" } as unknown as Refueling);
-    toast("Abastecimento registrado.");
+    toast(queued ? "Sem internet: abastecimento guardado neste aparelho." : "Abastecimento registrado.");
   });
 
   const pump = state.pumps.find((p) => p.id === f.pumpId);
@@ -314,5 +322,42 @@ function Historico() {
         })()}
       </Sheet>
     </>
+  );
+}
+
+/** Abastecimentos guardados neste aparelho sem internet (modo conectado). */
+function FilaOffline() {
+  const { mode, queue, online, syncing, syncNow, discardQueued, toast } = useDemo();
+  const [confirmId, setConfirmId] = useState("");
+  if (mode !== "api" || !queue.length) return null;
+  const pending = queue.filter((q) => q.status === "pendente").length;
+  return (
+    <Card className="p-4 mb-4 border-2 border-warn/40">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-bold text-lg">Fila deste aparelho</h2>
+          <p className="text-sm text-muted">{pending ? `${pending} aguardando envio. ` : ""}{online ? "Envio automático quando o servidor responder." : "Sem internet: envio automático quando a conexão voltar."}</p>
+        </div>
+        {pending > 0 && <Button size="sm" variant="dark" disabled={syncing} onClick={() => void syncNow()}>{syncing ? "Enviando…" : "Enviar agora"}</Button>}
+      </div>
+      <ul className="mt-3 divide-y divide-line">
+        {queue.map((q) => (
+          <li key={q.id} className="py-2.5 flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-semibold">{q.summary.machine} · {L(q.summary.liters)} <span className="text-sm text-muted font-normal">· {q.summary.pump} · {dt(q.createdAt)}</span></p>
+              {q.status === "recusado"
+                ? <p className="text-sm text-bad">Recusado pelo servidor: {q.error}{q.fields && Object.values(q.fields).length ? ` (${Object.values(q.fields).join("; ")})` : ""}. Corrija o motivo (ex.: saldo, regra da fazenda) e registre de novo, ou descarte.</p>
+                : <p className="text-sm text-muted">Aguardando envio</p>}
+            </div>
+            <span className="flex items-center gap-2">
+              {q.status === "recusado" ? <Badge tone="bad">recusado</Badge> : <Badge tone="warn">na fila</Badge>}
+              {confirmId === q.id
+                ? <><Button size="sm" variant="danger" onClick={() => { void discardQueued(q.id).then(() => toast("Registro descartado da fila.")); setConfirmId(""); }}>Confirmar descarte</Button><Button size="sm" variant="ghost" onClick={() => setConfirmId("")}>Manter</Button></>
+                : <Button size="sm" variant="ghost" onClick={() => setConfirmId(q.id)}>Descartar</Button>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

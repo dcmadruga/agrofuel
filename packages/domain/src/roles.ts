@@ -31,6 +31,10 @@ export const PERMISSIONS = [
   "refueling.create",
   "refueling.reverse",
   "report.read",
+  // Fase 5: AgroFuel Connect
+  "device.read", // ver dispositivos e eventos
+  "device.manage", // cadastrar dispositivo, gerar chave, inativar
+  "event.handle", // completar evento semiautomático ou reprocessar evento rejeitado
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -39,14 +43,15 @@ const matrix: Record<Role, readonly Permission[]> = {
   gestor: [
     "company.read", "farm.read", "farm.settings", "member.read", "audit.read",
     "catalog.manage", "purchase.manage", "stock.receive", "stock.transfer", "stock.inventory", "stock.adjust",
-    "refueling.create", "refueling.reverse", "report.read",
+    "refueling.create", "refueling.reverse", "report.read", "device.read", "event.handle",
   ],
   responsavel: [
     "company.read", "farm.read", "member.read",
     "purchase.manage", "stock.receive", "stock.transfer", "stock.inventory", "refueling.create", "report.read",
+    "device.read", "event.handle",
   ],
   operador: ["company.read", "farm.read", "refueling.create"],
-  tecnico: ["company.read", "farm.read"],
+  tecnico: ["company.read", "farm.read", "device.read", "device.manage"],
 };
 
 export function can(role: Role, permission: Permission): boolean {

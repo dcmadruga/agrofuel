@@ -147,6 +147,8 @@ export const createRefuelingSchema = z.object({
   /** Obrigatória se a quantidade passar do saldo e a fazenda liberar com justificativa. */
   balanceJustification: optText(500),
   occurredAt,
+  /** Registrado no aparelho sem internet e enviado depois pela fila offline. */
+  capturedOffline: z.boolean().default(false),
 });
 export const reverseRefuelingSchema = z.object({ reason });
 
@@ -183,3 +185,52 @@ export type CreateInventoryInput = z.infer<typeof createInventorySchema>;
 export type CreateRefuelingInput = z.infer<typeof createRefuelingSchema>;
 export type ReverseRefuelingInput = z.infer<typeof reverseRefuelingSchema>;
 export type ListQuery = z.infer<typeof listQuerySchema>;
+
+// ── AgroFuel Connect (Fase 5) ──
+export const DEVICE_KINDS = ["medidor", "controlador", "sensor_nivel", "gateway"] as const;
+export const createDeviceSchema = z.object({
+  farmId: uuid,
+  name: text(2, 80),
+  kind: z.enum(DEVICE_KINDS),
+  manufacturer: optText(60), model: optText(60), serial: optText(60), protocol: optText(60),
+  pumpId: uuid.optional(),
+  tankId: uuid.optional(),
+});
+export const updateDeviceSchema = atLeastOne(z.object({
+  name: text(2, 80).optional(), manufacturer: optText(60), model: optText(60), serial: optText(60), protocol: optText(60),
+  pumpId: uuid.nullable().optional(), tankId: uuid.nullable().optional(), active: z.boolean().optional(),
+}));
+
+/**
+ * Formato do adaptador genérico de referência ("generico-http-v1").
+ * Fabricantes reais terão adaptadores próprios que convertem para o mesmo formato normalizado.
+ */
+export const genericDeviceEventSchema = z.object({
+  eventId: z.string().trim().min(1).max(120),
+  type: z.literal("abastecimento"),
+  occurredAt: z.iso.datetime({ offset: true }),
+  liters: z.number().positive().max(100_000),
+  /** Opcional se o dispositivo estiver ligado a uma bomba. */
+  pumpId: uuid.optional(),
+  /** Código interno da máquina (ex.: lido por TAG/RFID). Sem ele, o evento aguarda complemento. */
+  machineCode: z.string().trim().min(1).max(20).optional(),
+  operatorId: uuid.optional(),
+  meter: z.number().min(0).max(10_000_000).optional(),
+  fullTank: z.boolean().optional(),
+  /** Totalizador do medidor, guardado para conferência. */
+  totalizer: z.number().min(0).optional(),
+});
+
+export const completeEventSchema = z.object({
+  machineId: uuid,
+  operatorId: uuid,
+  meter: meter.nullable().optional(),
+  fullTank: z.boolean().default(false),
+  meterJustification: optText(500),
+  balanceJustification: optText(500),
+});
+
+export type CreateDeviceInput = z.infer<typeof createDeviceSchema>;
+export type UpdateDeviceInput = z.infer<typeof updateDeviceSchema>;
+export type GenericDeviceEvent = z.infer<typeof genericDeviceEventSchema>;
+export type CompleteEventInput = z.infer<typeof completeEventSchema>;

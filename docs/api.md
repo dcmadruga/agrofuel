@@ -57,14 +57,55 @@ Regras do abastecimento:
 - `Idempotency-Key` (8 a 100 caracteres): reenvio com a mesma chave devolve o registro original com 200 e
   o cabeçalho `Idempotent-Replay: true`, sem nova saída de estoque.
 
+### Connect (Fase 5)
+
+Rotas dos equipamentos: sem login de pessoa, autenticadas pelos cabeçalhos `x-device-id` e `x-device-key`
+(chave gerada no cadastro, mostrada uma vez, guardada só como hash sha256). Dispositivo inativo recebe 403.
+
+| Método | Rota | O que faz |
+| --- | --- | --- |
+| POST | /integrations/events | Recebe um evento no formato do adaptador do dispositivo. Sem `eventId` responde 400. Todo evento com `eventId` fica guardado, mesmo inválido (status `rejeitado`), e responde 201 `{eventId, status, reason, refuelingId, duplicate}`. Reenvio do mesmo `eventId` responde 200 com o resultado atual e `duplicate:true`, sem novo abastecimento |
+| POST | /integrations/heartbeat | Atualiza a última comunicação |
+
+Formato do adaptador genérico de referência (`generico-http-v1`):
+
+```json
+{ "eventId": "id-único-no-aparelho", "type": "abastecimento", "occurredAt": "2026-12-10T08:30:00-03:00",
+  "liters": 120.5, "pumpId": "opcional se o dispositivo tem bomba", "machineCode": "T01",
+  "operatorId": "uuid", "meter": 2150, "fullTank": true, "totalizer": 123456.7 }
+```
+
+Processamento: com máquina, operador e leitura (quando a máquina tem medidor), vira abastecimento `automatico` pelas
+mesmas regras do POST /refuelings (saldo, leitura, capacidade), com chave de idempotência `evt-<id do evento>`.
+Faltando dado, fica `aguardando_complemento`; recusado por regra, fica `rejeitado` com o motivo. Datas mais de 5 minutos no
+futuro são recusadas. Data do evento no passado é comparada com a leitura válida daquela data.
+
+Rotas das pessoas:
+
+| Método | Rota | Permissão | O que faz |
+| --- | --- | --- | --- |
+| GET | /integrations/adapters | device.read | Adaptadores instalados |
+| GET | /integrations/devices | device.read | Dispositivos com `communication` (`ok`, `sem_comunicacao` acima de 24 h, `nunca`). Nunca devolve o hash |
+| POST | /integrations/devices | device.manage | Cadastra e devolve `key` uma única vez |
+| PATCH | /integrations/devices/:id | device.manage | Dados, vínculo com bomba/tanque da mesma fazenda, `active` |
+| POST | /integrations/devices/:id/rotate-key | device.manage | Nova chave; a anterior para na hora |
+| GET | /integrations/events | device.read | Eventos com `status`, `deviceId`, `farmId`, `limit` |
+| POST | /integrations/events/:id/complete | event.handle | Informa máquina, operador e leitura; vira abastecimento `semiautomatico` em nome de quem completou |
+| POST | /integrations/events/:id/reprocess | event.handle | Tenta de novo (ex.: depois de abastecer o tanque) |
+
+O painel (`/reports/dashboard`) inclui alertas `dispositivo_sem_comunicacao` e `eventos_pendentes`.
+
+Abastecimento offline do web: o app guarda o registro com a chave de idempotência gerada no aparelho e envia depois
+com `occurredAt` (hora do registro) e `capturedOffline: true`.
+
 ## Papéis
 
 | Papel | Permissões |
 | --- | --- |
 | admin | todas |
-| gestor | company.read, farm.read, farm.settings, member.read, audit.read, catalog.manage, purchase.manage, stock.receive, stock.transfer, stock.inventory, stock.adjust, refueling.create, refueling.reverse, report.read |
-| responsavel | company.read, farm.read, member.read, purchase.manage, stock.receive, stock.transfer, stock.inventory, refueling.create, report.read |
+| gestor | company.read, farm.read, farm.settings, member.read, audit.read, catalog.manage, purchase.manage, stock.receive, stock.transfer, stock.inventory, stock.adjust, refueling.create, refueling.reverse, report.read, device.read, event.handle |
+| responsavel | company.read, farm.read, member.read, purchase.manage, stock.receive, stock.transfer, stock.inventory, refueling.create, report.read, device.read, event.handle |
 | operador | company.read, farm.read, refueling.create |
-| tecnico | company.read, farm.read (dispositivos entram na Fase 5) |
+| tecnico | company.read, farm.read, device.read, device.manage |
 
 Fonte única: `packages/domain/src/roles.ts`. O web esconde botões a partir das permissões de `/me`; a API confere sempre.

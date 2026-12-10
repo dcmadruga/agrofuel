@@ -6,10 +6,16 @@ import { dOnly } from "@/domain/format";
 import type { Device } from "@/domain/types";
 import { Button, Card, Field, Input, Select, PageHeader, Badge, Sheet, EmptyState } from "@/components/ui";
 import { IcAuto, IcMais, IcAlerta } from "@/components/icons";
+import { AutomacaoConectada } from "./AutomacaoConectada";
 
 const kindLabel: Record<Device["kind"], string> = { medidor: "Medidor de vazão", controlador: "Controlador de bomba", sensor_nivel: "Sensor de nível", gateway: "Gateway" };
 
 export function Automacao() {
+  const { mode } = useDemo();
+  return mode === "api" ? <AutomacaoConectada /> : <AutomacaoDemo />;
+}
+
+function AutomacaoDemo() {
   const { state, mode } = useDemo();
   const sc = useScoped();
   const [open, setOpen] = useState(false);
@@ -23,8 +29,8 @@ export function Automacao() {
         <div>
           <p className="font-bold">Nenhum equipamento está conectado.</p>
           <p className="text-[15px]">{mode === "demo"
-            ? "A integração física não foi implementada nesta fase. Os dispositivos abaixo são apenas cadastros. A conexão real depende da escolha de um equipamento piloto com documentação técnica (Fase 5)."
-            : "A integração física e o cadastro de dispositivos chegam na Fase 5, junto com a escolha de um equipamento piloto com documentação técnica. Até lá, os abastecimentos são registrados manualmente."}</p>
+            ? "Esta é a demonstração com dados fictícios: os dispositivos abaixo são apenas cadastros. No modo conectado, o AgroFuel Connect já recebe eventos pelo adaptador genérico de referência (testado com simulador). Nenhum fabricante foi validado ainda."
+            : ""}</p>
         </div>
       </div>
 
@@ -51,7 +57,7 @@ export function Automacao() {
             </Card>
           ))}
         </div>
-      ) : <Card className="mb-8"><EmptyState icon={<IcAuto />} title="Nenhum dispositivo cadastrado" text={mode === "demo" ? "Cadastre medidores, sensores ou controladores para preparar a integração. Nenhum será conectado nesta fase." : "O cadastro de dispositivos chega na Fase 5."} action={mode === "demo" ? <Button variant="dark" onClick={() => setOpen(true)}>Cadastrar dispositivo</Button> : undefined} /></Card>}
+      ) : <Card className="mb-8"><EmptyState icon={<IcAuto />} title="Nenhum dispositivo cadastrado" text={mode === "demo" ? "Cadastre medidores, sensores ou controladores para preparar a integração. Nenhum será conectado nesta fase." : ""} action={mode === "demo" ? <Button variant="dark" onClick={() => setOpen(true)}>Cadastrar dispositivo</Button> : undefined} /></Card>}
 
       <h2 className="text-xl font-bold mb-3">Eventos recebidos</h2>
       <Card className="mb-8"><EmptyState title="Nenhum evento recebido" text="Quando houver integração, os eventos dos equipamentos chegam aqui, inclusive os rejeitados por duplicidade ou dados incompletos, para diagnóstico." /></Card>
@@ -80,7 +86,7 @@ export function Automacao() {
             </tbody>
           </table>
         </div>
-        <p className="text-sm text-muted mt-4">Para a Fase 5: fabricante e modelo do equipamento piloto, documentação do protocolo, ambiente de teste e análise de segurança antes de qualquer comando de bomba.</p>
+        <p className="text-sm text-muted mt-4">Para ligar um equipamento real: fabricante e modelo do piloto, documentação do protocolo, adaptador próprio e teste em ambiente controlado. Comandos de bomba não fazem parte do Connect e exigem análise de segurança à parte.</p>
       </section>
 
       <NovoDispositivo open={open} onClose={() => setOpen(false)} />

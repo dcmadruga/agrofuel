@@ -7,9 +7,10 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { can as roleCan, type Permission, type Role } from "@agrofuel/domain/roles";
 import type { DemoState, ID } from "@/domain/types";
 import { buildDemoState, emptyState, DEMO_VERSION } from "./seed";
-import { Api, API_MODE, ApiError, devLogin, loadSession, saveSession, type Session } from "./api";
+import { Api, API_MODE, ApiError, devLogin, isNetworkError, loadSession, saveSession, type Session } from "./api";
+import { cacheGet, cacheSet, queueAll, queueDelete, queuePut, type QueuedRefueling } from "./offline";
 import { loadRemote, type Me } from "./remote";
-import { demoActions, remoteActions, type Actions } from "./actions";
+import { demoActions, remoteActions, type Actions, type Enqueue } from "./actions";
 
 const KEY = "agrofuel-demo-v1";
 const ACTION_NAMES: (keyof Actions)[] = ["addRefuel", "reverseRefuel", "addReceipt", "addTransfer", "addInventory", "setFarmPolicies", "addMachine", "setMachineActive", "addDevice"];
@@ -44,6 +45,15 @@ interface Ctx {
   logout: () => void;
   selectCompany: (id: string) => void;
   reload: () => Promise<void>;
+  /** Modo conectado: há conexão com o servidor agora? */
+  online: boolean;
+  /** Dados exibidos vêm da cópia guardada no aparelho (aberto sem internet). */
+  fromCache: boolean;
+  /** Abastecimentos guardados neste aparelho para esta empresa e este usuário. */
+  queue: QueuedRefueling[];
+  syncing: boolean;
+  syncNow: () => Promise<void>;
+  discardQueued: (id: string) => Promise<void>;
 }
 
 const C = createContext<Ctx | null>(null);
@@ -70,6 +80,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const [api, setApi] = useState<Api | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState("");
+  const [online, setOnline] = useState(true);
+  const [fromCache, setFromCache] = useState(false);
+  const [queueAllItems, setQueueAllItems] = useState<QueuedRefueling[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
   const real = useRef<DemoState | null>(null);
   const stateRef = useRef(state);
   useEffect(() => { stateRef.current = state; }, [state]);
@@ -99,11 +114,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const openCompany = useCallback(async (session: Session, who: Me, companyId: string) => {
     setStatus("loading");
     const client = new Api(session.token, companyId, logout);
+    const cacheKey = `snapshot:${companyId}:${who.id}`;
     try {
       const s = await loadRemote(client, who);
       setItem(COMPANY_KEY, companyId);
-      setApi(client); setState(s); restoreFarm(s); setStatus("ready");
+      setApi(client); setState(s); restoreFarm(s); setFromCache(false); setOnline(true); setStatus("ready");
+      void cacheSet(cacheKey, s).catch(() => undefined);
     } catch (e) {
+      const cached = isNetworkError(e) ? await cacheGet<DemoState>(cacheKey).catch(() => undefined) : undefined;
+      if (cached) {
+        // Sem internet: abre com a última cópia; abastecimentos vão para a fila do aparelho.
+        setItem(COMPANY_KEY, companyId);
+        setApi(client); setState(cached); restoreFarm(cached); setFromCache(true); setOnline(false); setStatus("ready");
+        return;
+      }
       setError(e instanceof Error ? e.message : "Erro ao carregar");
       setApi(client); setStatus("error");
     }
@@ -119,8 +143,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const pick = who.companies.find((c) => c.id === saved) ?? (who.companies.length === 1 ? who.companies[0] : null);
       if (pick) await openCompany(session, who, pick.id);
       else setStatus("choose-company");
+      void cacheSet(`me:${session.email}`, who).catch(() => undefined);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) { saveSession(null); setStatus("login"); return; }
+      if (isNetworkError(e)) {
+        const who = await cacheGet<Me>(`me:${session.email}`).catch(() => undefined);
+        const saved = getItem(COMPANY_KEY);
+        if (who && saved && who.companies.some((c) => c.id === saved)) { setMe(who); await openCompany(session, who, saved); return; }
+      }
       setError(e instanceof Error ? e.message : "Erro ao carregar"); setStatus("error");
     }
   }, [openCompany]);
@@ -152,8 +182,66 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setState(s);
   }, [api, me]);
 
+  // ── fila offline ──
+  const refreshQueue = useCallback(async () => { setQueueAllItems(await queueAll().catch(() => [])); }, []);
+  const enqueue = useCallback<Enqueue>(async (payload, key, summary) => {
+    if (!api || !me) return;
+    await queuePut({ id: key, companyId: api.companyId!, userId: me.id, createdAt: new Date().toISOString(), payload, summary, status: "pendente", attempts: 0 });
+    setOnline(false);
+    await refreshQueue();
+  }, [api, me, refreshQueue]);
+
+  /**
+   * Envia a fila, do mais antigo ao mais novo, cada item com a própria Idempotency-Key.
+   * Recusa do servidor (regra de negócio) marca o item como recusado e segue; falta de rede para tudo.
+   */
+  const syncNow = useCallback(async () => {
+    if (!api || !me || syncingRef.current) return;
+    syncingRef.current = true; setSyncing(true);
+    let sent = 0;
+    try {
+      const mine = (await queueAll()).filter((q) => q.companyId === api.companyId && q.userId === me.id && q.status === "pendente");
+      for (const item of mine) {
+        try {
+          await api.post("/refuelings", item.payload, { "idempotency-key": item.id });
+          await queueDelete(item.id);
+          sent++;
+        } catch (e) {
+          if (isNetworkError(e)) { setOnline(false); break; }
+          if (e instanceof ApiError && e.status === 401) break; // sessão expirada: mantém a fila
+          const err = e instanceof ApiError ? e : null;
+          await queuePut({ ...item, status: "recusado", error: err?.message ?? "Erro ao enviar", fields: err?.fields, attempts: item.attempts + 1 });
+        }
+      }
+      if (sent) {
+        setOnline(true);
+        await reload().then(() => setFromCache(false)).catch(() => undefined);
+        toast(`${sent} abastecimento(s) da fila enviado(s).`);
+      }
+    } finally {
+      syncingRef.current = false; setSyncing(false);
+      await refreshQueue();
+    }
+  }, [api, me, reload, refreshQueue, toast]);
+
+  const discardQueued = useCallback(async (id: string) => { await queueDelete(id); await refreshQueue(); }, [refreshQueue]);
+
+  // Liga/desliga conforme a rede do aparelho; ao voltar, envia a fila. Também tenta a cada 30 s se houver pendências.
+  useEffect(() => {
+    if (!API_MODE || !api) return;
+    const up = () => { setOnline(true); void syncNow(); };
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    const first = window.setTimeout(() => { void refreshQueue().then(() => syncNow()); }, 0);
+    const every = window.setInterval(() => { void syncNow(); }, 30_000);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); window.clearTimeout(first); window.clearInterval(every); };
+  }, [api, syncNow, refreshQueue]);
+
+  const queue = useMemo(() => queueAllItems.filter((q) => q.companyId === api?.companyId && q.userId === me?.id), [queueAllItems, api, me]);
+
   // As ações escolhem o modo na hora da chamada (nunca durante a renderização).
-  const pick = useCallback(() => (API_MODE && api ? remoteActions(api, getState, reload) : demoActions(run)), [api, reload, run, getState]);
+  const pick = useCallback(() => (API_MODE && api ? remoteActions(api, getState, reload, enqueue) : demoActions(run)), [api, reload, run, getState, enqueue]);
   const actions = useMemo(() => Object.fromEntries(ACTION_NAMES.map((k) => [k, (...args: unknown[]) => (pick()[k] as (...a: unknown[]) => unknown)(...args)])) as unknown as Actions, [pick]);
   const membership = me?.companies.find((c) => c.id === api?.companyId);
   const role = (membership?.role ?? null) as Role | null;
@@ -164,6 +252,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Ctx>(() => ({
     mode: API_MODE ? "api" : "demo",
     state, status, scenario, farmId, toasts, toast, run, actions, can, api, me, role, error, reload, logout,
+    online, fromCache, queue, syncing, syncNow, discardQueued,
     setFarmId: (f) => { setFarmIdRaw(f); setItem(KEY + ":farm", f); },
     reset: () => { setItem(KEY, null); real.current = buildDemoState(); setScenarioRaw("normal"); boot("normal"); toast("Dados de demonstração restaurados."); },
     setScenario: (sc) => { setScenarioRaw(sc); boot(sc); },
@@ -173,7 +262,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     },
     login: async (email) => { const s = await devLogin(email); saveSession(s); await start(s); },
     selectCompany: (id) => { const s = loadSession(); if (s && me) void openCompany(s, me, id); },
-  }), [state, status, scenario, farmId, toasts, toast, run, actions, can, api, me, role, error, reload, logout, boot, start, openCompany]);
+  }), [state, status, scenario, farmId, toasts, toast, run, actions, can, api, me, role, error, reload, logout, boot, start, openCompany, online, fromCache, queue, syncing, syncNow, discardQueued]);
 
   return <C.Provider value={value}>{children}</C.Provider>;
 }

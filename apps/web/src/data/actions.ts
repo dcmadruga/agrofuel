@@ -5,10 +5,16 @@ import {
   addRefuel, reverseRefuel, addReceipt, addTransfer, addInventory, setFarmSettings, farmSettings, addMachine, setMachineActive, addDevice,
   validateRefuel, ValidationError, type RefuelInput, type ReceiptInput,
 } from "./commands";
-import { toFormError, type Api } from "./api";
+import { isNetworkError, toFormError, type Api } from "./api";
+
+/** Guarda um abastecimento na fila do aparelho (modo conectado sem internet). */
+export type Enqueue = (payload: Record<string, unknown>, key: string, summary: { machine: string; liters: number; pump: string }) => Promise<void>;
+
+export interface RefuelResult { id: ID; queued?: boolean }
 
 export interface Actions {
-  addRefuel(i: RefuelInput): Promise<ID>;
+  /** No modo conectado sem internet, o abastecimento vai para a fila do aparelho (`queued: true`). */
+  addRefuel(i: RefuelInput): Promise<RefuelResult>;
   reverseRefuel(id: ID, reason: string): Promise<void>;
   addReceipt(i: ReceiptInput & { supplierId?: ID }): Promise<void>;
   addTransfer(i: { fromTankId: ID; toTankId: ID; liters: number | null; reason?: string }): Promise<void>;
@@ -23,7 +29,7 @@ type Run = <T = void>(fn: (s: DemoState) => DemoState | [DemoState, T]) => T | u
 
 export function demoActions(run: Run): Actions {
   return {
-    addRefuel: async (i) => run((s) => addRefuel(s, i)) as ID,
+    addRefuel: async (i) => ({ id: run((s) => addRefuel(s, i)) as ID }),
     reverseRefuel: async (id, reason) => { run((s) => reverseRefuel(s, id, reason)); },
     addReceipt: async (i) => { run((s) => addReceipt(s, i)); },
     addTransfer: async (i) => { run((s) => addTransfer(s, i)); },
@@ -41,7 +47,7 @@ const clean = <T extends Record<string, unknown>>(o: T) =>
   Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== "")) as Partial<T>;
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
-export function remoteActions(api: Api, state: () => DemoState, reload: () => Promise<void>): Actions {
+export function remoteActions(api: Api, state: () => DemoState, reload: () => Promise<void>, enqueue: Enqueue): Actions {
   const call = async <T>(fn: () => Promise<T>, rename?: Record<string, string>): Promise<T> => {
     let out: T;
     try { out = await fn(); } catch (e) { toFormError(e, rename); }
@@ -57,8 +63,27 @@ export function remoteActions(api: Api, state: () => DemoState, reload: () => Pr
         machineId: i.machineId, operatorId: i.operatorId, pumpId: i.pumpId, liters: i.liters, meter: i.meter, fullTank: i.fullTank,
         activityId: i.activityId, notes: i.notes?.trim(), meterJustification: i.meterJustification?.trim(), balanceJustification: i.balanceJustification?.trim(),
       });
-      const r = await call(() => api.post<{ id: ID }>("/refuelings", body, { "idempotency-key": newKey() }));
-      return r.id;
+      const key = newKey();
+      const s = state();
+      const summary = {
+        machine: s.machines.find((m) => m.id === i.machineId)?.code ?? "",
+        liters: i.liters ?? 0,
+        pump: s.pumps.find((p) => p.id === i.pumpId)?.name ?? "",
+      };
+      const offlineBody = { ...body, occurredAt: new Date().toISOString(), capturedOffline: true };
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        await enqueue(offlineBody, key, summary);
+        return { id: key, queued: true };
+      }
+      try {
+        const r = await api.post<{ id: ID }>("/refuelings", body, { "idempotency-key": key });
+        await reload().catch(() => undefined);
+        return { id: r.id };
+      } catch (e) {
+        // Caiu a conexão no meio do envio: guarda com a mesma chave. Se o servidor tiver gravado, o reenvio não duplica.
+        if (isNetworkError(e)) { await enqueue(offlineBody, key, summary); return { id: key, queued: true }; }
+        toFormError(e);
+      }
     },
     async reverseRefuel(id, reason) {
       if (reason.trim().length < 10) throw new ValidationError({ reason: "Descreva o motivo com pelo menos 10 caracteres." });
@@ -98,7 +123,7 @@ export function remoteActions(api: Api, state: () => DemoState, reload: () => Pr
     },
     setMachineActive: (id, active) => call(() => api.patch(`/machines/${id}`, { active })).then(() => undefined),
     async addDevice() {
-      throw new ValidationError({ name: "O cadastro de dispositivos chega junto com a integração de equipamentos (Fase 5)." });
+      throw new ValidationError({ name: "No modo conectado, cadastre dispositivos pela tela de Automação." });
     },
   };
 }

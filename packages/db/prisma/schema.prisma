@@ -66,6 +66,8 @@ model Farm {
   refuelings                Refueling[]
   transfers                 Transfer[]
   inventories               InventoryCount[]
+  devices                   AutomationDevice[]
+  deviceEvents              DeviceEvent[]
 
   @@unique([companyId, code])
   @@unique([companyId, id])
@@ -257,25 +259,26 @@ model Operator {
 
 /// Saldo NÃO é coluna: é a soma de stock_movements.liters do tanque.
 model Tank {
-  id           String           @id @default(uuid(7)) @db.Uuid
-  companyId    String           @map("company_id") @db.Uuid
-  farmId       String           @map("farm_id") @db.Uuid
-  productId    String           @map("product_id") @db.Uuid
-  name         String
-  location     String?
-  capacity     Decimal          @db.Decimal(12, 2)
-  minLevel     Decimal          @default(0) @map("min_level") @db.Decimal(12, 2)
-  active       Boolean          @default(true)
-  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  farm         Farm             @relation(fields: [companyId, farmId], references: [companyId, id])
-  product      FuelProduct      @relation(fields: [companyId, productId], references: [companyId, id])
-  pumps        Pump[]
-  movements    StockMovement[]
-  receipts     FuelReceipt[]
-  refuelings   Refueling[]
-  transfersOut Transfer[]       @relation("TransferFrom")
-  transfersIn  Transfer[]       @relation("TransferTo")
-  inventories  InventoryCount[]
+  id                String             @id @default(uuid(7)) @db.Uuid
+  companyId         String             @map("company_id") @db.Uuid
+  farmId            String             @map("farm_id") @db.Uuid
+  productId         String             @map("product_id") @db.Uuid
+  name              String
+  location          String?
+  capacity          Decimal            @db.Decimal(12, 2)
+  minLevel          Decimal            @default(0) @map("min_level") @db.Decimal(12, 2)
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm              Farm               @relation(fields: [companyId, farmId], references: [companyId, id])
+  product           FuelProduct        @relation(fields: [companyId, productId], references: [companyId, id])
+  pumps             Pump[]
+  movements         StockMovement[]
+  receipts          FuelReceipt[]
+  refuelings        Refueling[]
+  transfersOut      Transfer[]         @relation("TransferFrom")
+  transfersIn       Transfer[]         @relation("TransferTo")
+  inventories       InventoryCount[]
+  automationDevices AutomationDevice[]
 
   @@unique([farmId, name])
   @@unique([farmId, id])
@@ -284,17 +287,18 @@ model Tank {
 }
 
 model Pump {
-  id          String          @id @default(uuid(7)) @db.Uuid
-  companyId   String          @map("company_id") @db.Uuid
-  farmId      String          @map("farm_id") @db.Uuid
-  tankId      String          @map("tank_id") @db.Uuid
+  id          String             @id @default(uuid(7)) @db.Uuid
+  companyId   String             @map("company_id") @db.Uuid
+  farmId      String             @map("farm_id") @db.Uuid
+  tankId      String             @map("tank_id") @db.Uuid
   name        String
-  measurement MeasurementMode @default(manual)
-  active      Boolean         @default(true)
-  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  farm        Farm            @relation(fields: [companyId, farmId], references: [companyId, id])
-  tank        Tank            @relation(fields: [farmId, tankId], references: [farmId, id])
+  measurement MeasurementMode    @default(manual)
+  active      Boolean            @default(true)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm        Farm               @relation(fields: [companyId, farmId], references: [companyId, id])
+  tank        Tank               @relation(fields: [farmId, tankId], references: [farmId, id])
   refuelings  Refueling[]
+  devices     AutomationDevice[]
 
   @@unique([farmId, id])
   @@index([companyId])
@@ -448,6 +452,8 @@ model Refueling {
   balanceBefore        Decimal              @map("balance_before") @db.Decimal(12, 2)
   balanceJustification String?              @map("balance_justification")
   idempotencyKey       String?              @map("idempotency_key")
+  /// Registrado sem internet no aparelho e sincronizado depois.
+  capturedOffline      Boolean              @default(false) @map("captured_offline")
   movementId           String               @unique @map("movement_id") @db.Uuid
   status               RefuelingStatus      @default(confirmado)
   reversedAt           DateTime?            @map("reversed_at") @db.Timestamptz(3)
@@ -466,6 +472,7 @@ model Refueling {
   movement             StockMovement        @relation("RefuelingMovement", fields: [movementId], references: [id])
   reversalMovement     StockMovement?       @relation("RefuelingReversal", fields: [reversalMovementId], references: [id])
   reading              MachineMeterReading?
+  deviceEvent          DeviceEvent?
 
   @@unique([companyId, idempotencyKey])
   @@index([companyId, occurredAt])
@@ -514,4 +521,82 @@ model InventoryCount {
 
   @@index([companyId, occurredAt])
   @@map("inventory_counts")
+}
+
+// ───────────────────────── Fase 5: AgroFuel Connect ─────────────────────────
+
+enum DeviceKind {
+  medidor
+  controlador
+  sensor_nivel
+  gateway
+}
+
+enum DeviceEventStatus {
+  recebido
+  processado
+  aguardando_complemento
+  rejeitado
+}
+
+/// Equipamento integrado. A chave de acesso só é mostrada na criação; aqui fica apenas o hash.
+/// Nenhum comando é enviado ao equipamento: o Connect só RECEBE dados.
+model AutomationDevice {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  companyId    String        @map("company_id") @db.Uuid
+  farmId       String        @map("farm_id") @db.Uuid
+  name         String
+  kind         DeviceKind
+  adapter      String        @default("generico-http-v1")
+  manufacturer String?
+  model        String?
+  serial       String?
+  protocol     String?
+  pumpId       String?       @map("pump_id") @db.Uuid
+  tankId       String?       @map("tank_id") @db.Uuid
+  active       Boolean       @default(true)
+  keyHash      String        @map("key_hash")
+  keyPrefix    String        @map("key_prefix")
+  lastSeenAt   DateTime?     @map("last_seen_at") @db.Timestamptz(3)
+  createdById  String        @map("created_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  farm         Farm          @relation(fields: [companyId, farmId], references: [companyId, id])
+  pump         Pump?         @relation(fields: [farmId, pumpId], references: [farmId, id])
+  tank         Tank?         @relation(fields: [farmId, tankId], references: [farmId, id])
+  events       DeviceEvent[]
+
+  @@unique([companyId, id])
+  @@unique([farmId, id])
+  @@index([companyId])
+  @@map("automation_devices")
+}
+
+/// Evento recebido de um dispositivo. O conteúdo original (`raw`) nunca muda; só o resultado do processamento.
+/// (device_id, external_id) é único: o mesmo evento reenviado não gera outro abastecimento.
+model DeviceEvent {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  companyId   String            @map("company_id") @db.Uuid
+  farmId      String            @map("farm_id") @db.Uuid
+  deviceId    String            @map("device_id") @db.Uuid
+  externalId  String            @map("external_id")
+  adapter     String
+  type        String
+  raw         Json
+  normalized  Json?
+  occurredAt  DateTime?         @map("occurred_at") @db.Timestamptz(3)
+  receivedAt  DateTime          @default(now()) @map("received_at") @db.Timestamptz(3)
+  status      DeviceEventStatus @default(recebido)
+  reason      String?
+  attempts    Int               @default(0)
+  refuelingId String?           @unique @map("refueling_id") @db.Uuid
+  processedAt DateTime?         @map("processed_at") @db.Timestamptz(3)
+  handledById String?           @map("handled_by_id") @db.Uuid
+  farm        Farm              @relation(fields: [companyId, farmId], references: [companyId, id])
+  device      AutomationDevice  @relation(fields: [farmId, deviceId], references: [farmId, id])
+  refueling   Refueling?        @relation(fields: [refuelingId], references: [id])
+
+  @@unique([deviceId, externalId])
+  @@index([companyId, receivedAt])
+  @@index([companyId, status])
+  @@map("device_events")
 }

@@ -20,6 +20,16 @@ async function apiBalance(email, tankId) {
   return r.find((x) => x.tankId === tankId)?.balance;
 }
 
+
+const tokens = {};
+async function apiAs(email, method, path, body) {
+  tokens[email] ??= (await (await fetch(`${API}/dev/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }) })).json()).accessToken;
+  const r = await fetch(`${API}${path}`, { method, headers: { authorization: `Bearer ${tokens[email]}`, "x-company-id": H, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return r.headers.get("content-type")?.includes("json") ? r.json() : null;
+}
+const T01 = "0193a000-0000-7000-8000-000000000501", COMBOIO = "0193a000-0000-7000-8000-000000000402";
+const SIM_DEVICE = { "x-device-id": "0193a000-0000-7000-8000-000000000601", "x-device-key": "afd_dev_comboio_ficticio_000000000001", "content-type": "application/json" };
+
 async function session(label, vp) {
   const ctx = await b.newContext({ viewport: vp, locale: "pt-BR", timezoneId: "America/Sao_Paulo", isMobile: label === "mobile", hasTouch: label === "mobile" });
   const p = await ctx.newPage();
@@ -137,10 +147,87 @@ try {
   ok("desktop sem erros de console", errs.length === 0, JSON.stringify(errs.slice(0, 3)));
   await ctx.close();
 
+  // Offline: registra sem internet, sincroniza uma vez ao voltar; recusado pelo servidor fica visível
+  {
+    const o = await session("offline", { width: 1280, height: 860 });
+    await login(o.p, "marina@horizonte.demo");
+    await o.p.evaluate(() => (location.hash = "abastecimento")); await o.p.waitForTimeout(400);
+    const b0 = await apiBalance("marina@horizonte.demo", SEDE);
+    await o.ctx.setOffline(true);
+    const queueOne = async (liters, meter) => {
+      await o.p.click("button[role=radio]:has-text('T01')");
+      await o.p.selectOption("#op", { label: "João Batista" });
+      await o.p.fill("#lt", String(liters)); await o.p.fill("#mt", String(meter));
+      await o.p.click("form button[type=submit]");
+      await o.p.waitForSelector("text=Confirmar abastecimento");
+      await o.p.click("[role=dialog] button:has-text('Confirmar')");
+      await o.p.waitForSelector("text=Guardado neste aparelho", { timeout: 8000 });
+    };
+    await queueOne(50, 2170);
+    ok("offline: abastecimento guardado no aparelho", await o.p.isVisible("text=1 na fila"));
+    ok("offline: nada chegou ao servidor ainda", (await apiBalance("marina@horizonte.demo", SEDE)) === b0);
+    await o.p.screenshot({ path: `${SHOTS}/offline-fila.png`, fullPage: true });
+    await o.ctx.setOffline(false);
+    await o.p.waitForSelector("text=1 na fila", { state: "detached", timeout: 15000 });
+    ok("ao voltar a internet, sincroniza uma única vez", (await apiBalance("marina@horizonte.demo", SEDE)) === b0 - 50, `(${b0} → ${await apiBalance("marina@horizonte.demo", SEDE)})`);
+    await o.p.evaluate(() => window.dispatchEvent(new Event("online"))); await o.p.waitForTimeout(1500);
+    ok("reenvio não duplica", (await apiBalance("marina@horizonte.demo", SEDE)) === b0 - 50);
+
+    // Recusa: a máquina é desativada enquanto o registro espera na fila
+    await o.p.evaluate(() => (location.hash = "abastecimento")); await o.p.waitForTimeout(300);
+    await o.p.click("button:has-text('Novo abastecimento')").catch(() => {});
+    await o.ctx.setOffline(true);
+    await queueOne(20, 2180);
+    await apiAs("marina@horizonte.demo", "PATCH", `/machines/${T01}`, { active: false });
+    await o.ctx.setOffline(false);
+    await o.p.waitForSelector("text=Recusado pelo servidor", { timeout: 15000 }).catch(() => {});
+    ok("registro recusado fica na fila com o motivo", await o.p.isVisible("text=Recusado pelo servidor"));
+    ok("recusado não altera o estoque", (await apiBalance("marina@horizonte.demo", SEDE)) === b0 - 50);
+    await o.p.screenshot({ path: `${SHOTS}/offline-recusado.png`, fullPage: true });
+    await apiAs("marina@horizonte.demo", "PATCH", `/machines/${T01}`, { active: true });
+    ok("offline sem erros de console", o.errs.length === 0, JSON.stringify(o.errs.slice(0, 3)));
+    await o.ctx.close();
+  }
+
+  // Automação: dispositivos, chave mostrada uma vez, evento incompleto completado na tela
+  {
+    const a = await session("automacao", { width: 1280, height: 900 });
+    await apiAs("marina@horizonte.demo", "POST", "/stock/transfers", { fromTankId: SEDE, toTankId: COMBOIO, liters: 500 });
+    const ev = await (await fetch(`${API}/integrations/events`, { method: "POST", headers: SIM_DEVICE, body: JSON.stringify({ eventId: `e2e-${Date.now()}`, type: "abastecimento", occurredAt: new Date(Date.now() - 60000).toISOString(), liters: 30 }) })).json();
+    ok("simulador: evento sem máquina aguarda complemento", ev.status === "aguardando_complemento");
+    await login(a.p, "marina@horizonte.demo");
+    ok("painel avisa evento pendente", await a.p.waitForSelector("text=evento(s) de equipamento pendente(s)", { timeout: 6000 }).then(() => true).catch(() => false));
+    await a.p.evaluate(() => (location.hash = "automacao")); await a.p.waitForSelector("text=Nenhum fabricante validado ainda");
+    await a.p.waitForSelector("text=Medidor do comboio (fictício)");
+    ok("lista o dispositivo do seed com status de comunicação", await a.p.isVisible("text=comunicando"));
+    await a.p.click("button:has-text('Cadastrar dispositivo')");
+    await a.p.fill("#cdn", "Medidor teste e2e");
+    await a.p.selectOption("#cdk", "medidor");
+    await a.p.selectOption("#cdf", { label: "Sítio Boa Vista" });
+    await a.p.click("button:has-text('Cadastrar e gerar chave')");
+    await a.p.waitForSelector("text=Esta chave aparece só agora");
+    ok("chave do novo dispositivo aparece uma vez", (await a.p.inputValue("#kkey")).startsWith("afd_"));
+    await a.p.screenshot({ path: `${SHOTS}/automacao-chave.png` });
+    await a.p.click("button:has-text('Já guardei a chave')");
+    ok("novo dispositivo listado como nunca comunicou", await a.p.waitForSelector("text=Medidor teste e2e").then(() => a.p.isVisible("text=nunca comunicou")));
+    await a.p.locator("button:has-text('Completar')").first().click();
+    await a.p.selectOption("#ceM", { label: "C01 · Colheitadeira S550" });
+    await a.p.selectOption("#ceO", { label: "João Batista" });
+    await a.p.fill("#ceR", "5330");
+    await a.p.click("button:has-text('Registrar abastecimento')");
+    ok("evento completado vira abastecimento", await a.p.waitForSelector("text=Evento completado", { timeout: 8000 }).then(() => true).catch(() => false));
+    const refs = await apiAs("marina@horizonte.demo", "GET", "/refuelings?limit=5");
+    const list = Array.isArray(refs) ? refs : refs?.items ?? [];
+    ok("abastecimento semiautomático gravado", list.some((r) => r.source === "semiautomatico" && Number(r.liters) === 30));
+    await a.p.screenshot({ path: `${SHOTS}/automacao.png`, fullPage: true });
+    ok("automação sem erros de console", a.errs.length === 0, JSON.stringify(a.errs.slice(0, 3)));
+    await a.ctx.close();
+  }
+
   // Celular
   const m = await session("mobile", { width: 375, height: 812 });
   await login(m.p, "marina@horizonte.demo");
-  for (const r of ["painel", "abastecimento", "estoque", "maquinas", "consumo", "cadastros"]) {
+  for (const r of ["painel", "abastecimento", "estoque", "maquinas", "consumo", "automacao", "cadastros"]) {
     await m.p.evaluate((h) => (location.hash = h), r); await m.p.waitForTimeout(500);
     const overflow = await m.p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(`celular ${r} sem rolagem horizontal`, overflow <= 1, `(+${overflow}px)`);

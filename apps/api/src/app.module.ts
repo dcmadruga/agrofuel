@@ -19,6 +19,9 @@ import { StockController } from "./stock/stock.controller.js";
 import { RefuelingsController } from "./refuelings/refuelings.controller.js";
 import { ReportsController } from "./reports/reports.controller.js";
 import { StockService } from "./operation/stock.service.js";
+import { RefuelingService } from "./refuelings/refueling.service.js";
+import { ConnectController } from "./connect/connect.controller.js";
+import { ConnectService } from "./connect/connect.service.js";
 import { DecimalInterceptor } from "./common/decimal.interceptor.js";
 
 @Controller("health")
@@ -35,12 +38,12 @@ export class AppModule {
       module: AppModule,
       controllers: [
         HealthController, MeController, CompaniesController, FarmsController, MembersController, AuditController,
-        ...CATALOG_CONTROLLERS, PurchasesController, StockController, RefuelingsController, ReportsController,
+        ...CATALOG_CONTROLLERS, PurchasesController, StockController, RefuelingsController, ReportsController, ConnectController,
         ...(cfg.auth.devLogin ? [DevAuthController] : []),
       ],
       providers: [
         { provide: APP_CONFIG, useValue: cfg },
-        PrismaService, AuthService, AuditService, StockService,
+        PrismaService, AuthService, AuditService, StockService, RefuelingService, ConnectService,
         // ordem importa: autenticação, depois empresa/permissão
         { provide: APP_GUARD, useClass: AuthGuard },
         { provide: APP_GUARD, useClass: TenantGuard },

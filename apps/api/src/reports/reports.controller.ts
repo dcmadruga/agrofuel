@@ -6,6 +6,7 @@ import { ZodPipe } from "../common/zod.pipe.js";
 import { CurrentTenant, Requires, type Tenant } from "../tenancy/tenant.js";
 import { farmFilter } from "../operation/scope.js";
 import { balances } from "../operation/queries.js";
+import { SILENCE_HOURS } from "../connect/connect.service.js";
 
 const periodQuery = z.object({
   farmId: z.string().uuid().optional(),
@@ -72,12 +73,15 @@ export class ReportsController {
     return this.prisma.tenant(t, async (tx) => {
       const tanks = await tx.tank.findMany({ where: { ...scope, active: true }, orderBy: { name: "asc" } });
       const b = await balances(tx, tanks.map((x) => x.id));
-      const [period, day, received, top, overBalance] = await Promise.all([
+      const silentBefore = new Date(Date.now() - SILENCE_HOURS * 3_600_000);
+      const [period, day, received, top, overBalance, silentDevices, waitingEvents] = await Promise.all([
         tx.refueling.aggregate({ where: { ...scope, status: "confirmado", occurredAt: { gte: from, lte: to } }, _sum: { liters: true }, _count: true }),
         tx.refueling.aggregate({ where: { ...scope, status: "confirmado", occurredAt: { gte: today, lte: to } }, _sum: { liters: true }, _count: true }),
         tx.fuelReceipt.aggregate({ where: { ...scope, receivedAt: { gte: from, lte: to } }, _sum: { receivedLiters: true }, _count: true }),
         tx.refueling.groupBy({ by: ["machineId"], where: { ...scope, status: "confirmado", occurredAt: { gte: from, lte: to } }, _sum: { liters: true }, orderBy: { _sum: { liters: "desc" } }, take: 5 }),
         tx.refueling.count({ where: { ...scope, status: "confirmado", balanceJustification: { not: null }, occurredAt: { gte: from, lte: to } } }),
+        tx.automationDevice.findMany({ where: { ...scope, active: true, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: silentBefore } }] }, select: { id: true, name: true, lastSeenAt: true } }),
+        tx.deviceEvent.count({ where: { ...scope, status: { in: ["aguardando_complemento", "rejeitado"] } } }),
       ]);
       const names = new Map((await tx.machine.findMany({ where: { id: { in: top.map((x) => x.machineId) } }, select: { id: true, code: true, name: true } })).map((m) => [m.id, m]));
       const tankRows = tanks.map((x) => ({ tankId: x.id, farmId: x.farmId, name: x.name, capacity: Number(x.capacity), minLevel: Number(x.minLevel), balance: b.get(x.id) ?? 0 }));
@@ -85,6 +89,8 @@ export class ReportsController {
         ...tankRows.filter((x) => x.balance < 0).map((x) => ({ kind: "saldo_negativo", tankId: x.tankId, message: `${x.name} com saldo negativo: faça um recebimento ou inventário` })),
         ...tankRows.filter((x) => x.balance >= 0 && x.balance < x.minLevel).map((x) => ({ kind: "abaixo_do_minimo", tankId: x.tankId, message: `${x.name} abaixo do nível mínimo` })),
         ...(overBalance ? [{ kind: "acima_do_saldo", message: `${overBalance} abastecimento(s) liberado(s) acima do saldo no período` }] : []),
+        ...silentDevices.map((d) => ({ kind: "dispositivo_sem_comunicacao", deviceId: d.id, message: d.lastSeenAt ? `${d.name} sem comunicação há mais de ${SILENCE_HOURS} h` : `${d.name} nunca se comunicou` })),
+        ...(waitingEvents ? [{ kind: "eventos_pendentes", message: `${waitingEvents} evento(s) de equipamento aguardando complemento ou rejeitado(s)` }] : []),
       ];
       return {
         from, to,

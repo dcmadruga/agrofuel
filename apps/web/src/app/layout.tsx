@@ -5,7 +5,8 @@ import "./globals.css";
 const archivo = Archivo({ variable: "--font-archivo", subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
 
 export const metadata: Metadata = {
-  title: "AgroFuel · Protótipo",
+  title: process.env.NEXT_PUBLIC_API_URL ? "AgroFuel" : "AgroFuel · Protótipo",
+  manifest: "manifest.webmanifest",
   description: "Protótipo navegável do AgroFuel: gestão de combustível e abastecimento agrícola. Dados de demonstração fictícios.",
   other: { "claude:search": "Protótipo navegável do AgroFuel, um sistema de gestão de combustível para fazendas. Mostra painel com saldo de tanques e alertas, registro de abastecimento por máquina, livro de movimentações de estoque, cadastro de máquinas, indicadores de consumo em litros por hora e cadastro de dispositivos de automação. Interface verde-escura e âmbar, para celular e computador, com dados fictícios." },
 };

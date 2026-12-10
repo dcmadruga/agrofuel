@@ -1,5 +1,34 @@
 # Status
 
+## Fase 5 — offline e AgroFuel Connect (concluída neste branch)
+
+- Offline (web conectado): app instalável (manifesto e service worker que guarda só os arquivos do app, nunca dados da API).
+  Sem internet, o abastecimento vai para uma fila no aparelho (IndexedDB) com a chave de idempotência gerada na hora;
+  ao voltar a conexão (ou a cada 30 s) a fila é enviada na ordem, sem duplicar. Recusado pelo servidor fica visível com
+  o motivo, para corrigir ou descartar. Os dados da última sessão abrem sem internet, marcados como cópia local.
+  Só abastecimento funciona offline; o resto pede conexão.
+- Connect: cadastro de dispositivos com chave mostrada uma vez (hash no banco), troca de chave, desativação, recebimento
+  de eventos idempotente por dispositivo, eventos inválidos guardados para diagnóstico, complemento manual (semiautomático),
+  reprocessamento, alertas de dispositivo sem comunicação e de eventos pendentes, e auditoria de tudo.
+- Adaptador: apenas o genérico de referência (`generico-http-v1`). **Nenhum fabricante validado.** Simulador em
+  `scripts/simulate-device.mjs`, marcado como simulação.
+- Segurança: o Connect só recebe dados. Não há rota que ligue, libere ou bloqueie bomba, e perder internet não
+  libera nada remotamente. Comando físico fica fora do sistema até haver análise de risco própria.
+- Testes: 72 de API e banco (17 novos do Connect, incluindo 10 envios simultâneos do mesmo evento), 16 de domínio,
+  11 do web, 49 verificações e2e da demonstração e 44 do modo conectado (com offline e Automação).
+
+Pendente:
+- Escolher o equipamento piloto com documentação, escrever o adaptador dele e validar em ambiente controlado.
+- Login de produção (Supabase Auth), hospedagem, backup.
+- Fila offline para outras operações (recebimento, transferência): hoje exigem internet de propósito.
+
+Riscos:
+- Fila offline vive no navegador do aparelho: limpar os dados do site antes de sincronizar perde os registros.
+  O app avisa ao sair com itens na fila.
+- Abastecimento offline registrado em dois aparelhos para o mesmo fato vira dois registros (chaves diferentes).
+- Relógio errado no aparelho ou no equipamento afeta a data do registro; datas no futuro são recusadas.
+- Com a regra "bloquear", evento de equipamento sem saldo fica rejeitado até alguém reprocessar.
+
 ## Fase 4 — operação principal (concluída neste branch)
 
 - Banco: produtos, atividades, fornecedores, operadores, tanques, bombas, máquinas, leituras de medidor, compras,
@@ -27,7 +56,7 @@ Pendente:
 
 Riscos:
 - Consumo depende de o operador marcar "tanque cheio" corretamente.
-- Abastecimento com data retroativa é comparado com a última leitura conhecida, não com a leitura daquela data.
+- Abastecimento com data retroativa era comparado com a última leitura conhecida (corrigido na Fase 5: compara com a leitura daquela data).
 
 ## Fase 3 — fundação técnica (concluída neste branch)
 

@@ -64,6 +64,28 @@ Documento completo: "AgroFuel — Fase 1: Descoberta e arquitetura" (Claude Doc 
 - Continua como exportação estática (hospedagem simples); a API libera a origem do web por CORS (`WEB_ORIGIN`).
 - Login: nesta fase só o login de desenvolvimento. O login de produção (Supabase Auth) entra quando o projeto Supabase existir.
 
+## Offline e Connect (Fase 5)
+
+Offline no web conectado:
+- `public/sw.js` guarda só os arquivos do app (`/_next/static/` primeiro do cache; páginas pela rede, com cópia de reserva).
+  Respostas da API nunca passam pelo cache do service worker.
+- `src/data/offline.ts` (IndexedDB): fila de abastecimentos e cópia da última sessão (por empresa e usuário).
+- A chave de idempotência nasce no aparelho, antes do primeiro envio. Se a rede cai no meio, o item vai para a fila com a
+  mesma chave; o servidor devolve o registro original se ele já tinha chegado. Por isso reenviar é sempre seguro.
+- A validação local (leitura, saldo) usa a última cópia; a decisão final é do servidor, que compara a leitura com a da data do registro.
+
+Connect:
+- `automation_devices` e `device_events` com RLS por empresa. O evento original (`raw`) não pode ser alterado nem apagado
+  (trigger); evento processado não muda mais. Unicidade `(device_id, external_id)` garante idempotência por aparelho.
+- A chave do dispositivo é conferida por uma função SECURITY DEFINER que devolve só empresa, fazenda, hash e situação,
+  porque a requisição do aparelho ainda não tem empresa definida para a RLS. Comparação em tempo constante.
+- Adaptadores em `apps/api/src/connect/adapters.ts` convertem o formato do fabricante para um evento normalizado.
+  Novo fabricante = novo adaptador + testes com eventos reais dele; o resto do fluxo não muda.
+- O evento normalizado passa pelo mesmo `RefuelingService` do abastecimento manual (mesmas regras e auditoria),
+  com origem `automatico` ou, quando uma pessoa completa, `semiautomatico`.
+- Separação física: o Connect só recebe. Não existe rota de comando para bomba; esse tipo de função exige análise de
+  risco, falha segura local no equipamento e decisão explícita antes de existir.
+
 ## Protótipo (Fase 2)
 
 - Exportação estática com rotas por hash (`#painel`, `#estoque`...), para ser publicado como página.

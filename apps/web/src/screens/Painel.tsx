@@ -6,6 +6,7 @@ import { L, nf, dt, daysAgo, startOfToday, brl } from "@/domain/format";
 import { Card, Kpi, Level, PageHeader, Segmented, Badge, Button, EmptyState } from "@/components/ui";
 import { IcAlerta, IcBomba, IcOk, IcTanque, IcSeta } from "@/components/icons";
 import type { Route } from "@/components/router";
+import { useDeviceAlerts } from "./AutomacaoConectada";
 
 const TOL = 0.005; // tolerância de divergência do protótipo (0,5%)
 
@@ -33,6 +34,7 @@ export function Painel({ go }: { go: (r: Route) => void }) {
   const total = sc.tanks.reduce((s, t) => s + (bal[t.id] ?? 0), 0);
   const cap = sc.tanks.reduce((s, t) => s + t.capacity, 0);
 
+  const deviceAlerts = useDeviceAlerts();
   const alerts = useMemo(() => {
     const a: { tone: "bad" | "warn" | "info"; title: string; text: string; route: Route }[] = [];
     for (const t of sc.tanks) if ((bal[t.id] ?? 0) < 0) a.push({ tone: "bad", title: `Saldo negativo: ${t.name}`, text: `${L(bal[t.id])} no saldo calculado, por abastecimento liberado acima do saldo. Registre o recebimento pendente ou faça um inventário.`, route: "estoque" });
@@ -42,9 +44,10 @@ export function Painel({ go }: { go: (r: Route) => void }) {
       if (last && !last.adjustmentMovementId && last.calculated > 0 && Math.abs(last.measured - last.calculated) / last.calculated > TOL)
         a.push({ tone: "warn", title: `Divergência no inventário: ${t.name}`, text: `Medido ${L(last.measured)} × calculado ${L(last.calculated)} (${nf(((last.measured - last.calculated) / last.calculated) * 100, 1)}%). Sem ajuste registrado.`, route: "estoque" });
     }
-    if (sc.devices.length) a.push({ tone: "info", title: "Automação ainda não implementada", text: `${sc.devices.length} dispositivo(s) cadastrado(s), nenhum conectado. Integração prevista para a Fase 5.`, route: "automacao" });
+    if (sc.devices.length) a.push({ tone: "info", title: "Dispositivos de demonstração", text: `${sc.devices.length} dispositivo(s) fictício(s) cadastrado(s), nenhum conectado. A integração funciona no modo conectado.`, route: "automacao" });
+    for (const d of deviceAlerts) a.push({ ...d, route: "automacao" });
     return a;
-  }, [sc, bal]);
+  }, [sc, bal, deviceAlerts]);
 
   if (!sc.tanks.length && !sc.machines.length) {
     return (

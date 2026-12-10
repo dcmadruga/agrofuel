@@ -1,5 +1,6 @@
 // Dados de desenvolvimento (FICTÍCIOS). Roda com o papel dono do banco.
 // Duas empresas para que o isolamento possa ser visto e testado.
+import { createHash } from "node:crypto";
 import { config } from "dotenv";
 import { createPrisma } from "./index.js";
 
@@ -29,6 +30,8 @@ export const SEED = {
   tanks: { sede: id(401), comboio: id(402), boaVista: id(403), vizinha: id(902) },
   pumps: { sede: id(411), comboio: id(412), boaVista: id(413), vizinha: id(903) },
   machines: { t01: id(501), c01: id(502), cm1: id(503), t02: id(504), vizinha: id(904) },
+  // Fase 5: dispositivo FICTÍCIO de desenvolvimento. A chave abaixo só existe no banco de desenvolvimento.
+  devices: { comboio: { id: id(601), key: "afd_dev_comboio_ficticio_000000000001" } },
 } as const;
 
 function id(n: number) {
@@ -39,7 +42,7 @@ export async function seed(url = process.env.DATABASE_URL_OWNER!) {
   const db = createPrisma(url);
   const { companies: c, farms: f, users: u } = SEED;
   await db.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe("TRUNCATE inventory_counts, transfers, machine_meter_readings, refuelings, fuel_receipts, fuel_purchases, stock_movements, pumps, tanks, machines, operators, suppliers, activities, fuel_products, membership_farms, memberships, farms, users, companies RESTART IDENTITY CASCADE");
+    await tx.$executeRawUnsafe("TRUNCATE device_events, automation_devices, inventory_counts, transfers, machine_meter_readings, refuelings, fuel_receipts, fuel_purchases, stock_movements, pumps, tanks, machines, operators, suppliers, activities, fuel_products, membership_farms, memberships, farms, users, companies RESTART IDENTITY CASCADE");
     // audit_logs não aceita DELETE (trigger); em desenvolvimento, desliga o trigger só para limpar.
     await tx.$executeRawUnsafe("ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_no_update");
     await tx.$executeRawUnsafe("DELETE FROM audit_logs");
@@ -136,6 +139,12 @@ async function seedOperation(tx: SeedTx) {
     } });
     await tx.fuelPurchase.update({ where: { id: purchase.id }, data: { status: "recebida" } });
   }
+  const dev = SEED.devices.comboio;
+  await tx.automationDevice.create({ data: {
+    id: dev.id, companyId: H, farmId: f.santaClara, name: "Medidor do comboio (fictício)", kind: "medidor",
+    manufacturer: "Simulador AgroFuel", model: "Referência", protocol: "HTTP (adaptador genérico)", pumpId: b.comboio, tankId: t.comboio,
+    keyHash: createHash("sha256").update(dev.key).digest("hex"), keyPrefix: dev.key.slice(0, 12), createdById: u.marina.id,
+  } });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

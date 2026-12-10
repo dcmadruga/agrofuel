@@ -2,8 +2,10 @@
 
 Plataforma SaaS multiempresa de gestão de combustível e abastecimento agrícola.
 
-**Fase atual:** Fase 4 — operação principal: cadastros, compras e recebimentos, livro de estoque,
-transferências, inventário, abastecimentos com estorno, consumo por ciclo de tanque cheio e painel.
+**Fase atual:** Fase 5 — offline e AgroFuel Connect: o web vira app instalável que registra abastecimentos
+sem internet e sincroniza sem duplicar; a API recebe eventos de equipamentos por adaptador (por enquanto só o
+genérico de referência, testado com simulador). Nenhum fabricante real foi validado e o Connect não envia
+comandos a bombas.
 
 O web (`apps/web`) tem dois modos:
 - **demonstração** (padrão): dados fictícios no navegador, publicado como página para avaliação;
@@ -45,6 +47,18 @@ curl -X POST localhost:4000/api/v1/dev/token -H 'content-type: application/json'
 curl localhost:4000/api/v1/me -H "authorization: Bearer <token>"
 curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-company-id: <id da empresa em /me>"
 ```
+
+## Simulador de equipamento (Fase 5)
+
+Com a API rodando e o seed recém-rodado, o script abaixo imita um medidor de bomba usando o dispositivo
+**fictício** do seed. Não há equipamento real envolvido.
+
+```bash
+node scripts/simulate-device.mjs --preparar   # --preparar transfere 1000 L da Sede para o comboio (vazio no seed)
+node scripts/simulate-device.mjs normal duplicado queda-de-rede sem-maquina invalido chave-errada
+```
+
+Os eventos aparecem na tela de Automação do web conectado, onde dá para completar e reprocessar.
 
 ## Testes
 

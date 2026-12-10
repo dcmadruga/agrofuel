@@ -14,7 +14,7 @@ type Kind = "products" | "tanks" | "pumps" | "operators" | "suppliers" | "activi
 interface FieldSpec { key: string; label: string; type?: "text" | "number" | "select"; required?: boolean; hint?: string; options?: (form: Row) => { value: string; label: string }[] }
 interface Spec { title: string; singular: string; empty: string; fields: FieldSpec[]; columns: [string, (r: Row) => string][] }
 
-const MEASUREMENT: Record<string, string> = { manual: "Manual", semiautomatica: "Semiautomática", automatica: "Automática (Fase 5)" };
+const MEASUREMENT: Record<string, string> = { manual: "Manual", semiautomatica: "Semiautomática", automatica: "Automática (via Automação)" };
 
 export function Cadastros() {
   const { api, state, can, reload, toast } = useDemo();

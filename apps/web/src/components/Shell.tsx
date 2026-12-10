@@ -76,20 +76,21 @@ function DemoPanel({ onDone }: { onDone: () => void }) {
 }
 
 function Account() {
-  const { me, role, state, logout, selectCompany, api } = useDemo();
+  const { me, role, state, logout, selectCompany, api, queue } = useDemo();
   if (!me) return null;
   const others = me.companies.filter((c) => c.id !== api?.companyId);
   return (
     <div className="flex flex-col gap-2">
       <p><span className="font-semibold">{me.name}</span><br /><span className="text-sm text-muted">{role ? ROLE_LABEL[role] : ""} · {state.company.name}</span></p>
       {others.map((c) => <Button key={c.id} size="sm" onClick={() => selectCompany(c.id)}>Trocar para {c.name}</Button>)}
+      {queue.length > 0 && <p className="text-sm text-warn">{queue.length} abastecimento(s) na fila continuam guardados e são enviados no próximo acesso deste usuário.</p>}
       <Button size="sm" onClick={logout}>Sair</Button>
     </div>
   );
 }
 
 export function Shell({ route, children }: { route: Route; go?: (r: Route) => void; children: ReactNode }) {
-  const { state, toasts, scenario, mode, me, role, logout } = useDemo();
+  const { state, toasts, scenario, mode, me, role, logout, online, fromCache, queue } = useDemo();
   const [demoOpen, setDemoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const active = (r: Route) => route === r || (r === "maquinas" && route.startsWith("maquina-"));
@@ -138,6 +139,14 @@ export function Shell({ route, children }: { route: Route; go?: (r: Route) => vo
         <span>Protótipo com dados de demonstração fictícios{scenario !== "normal" && ` · visualizando: ${scenario === "vazio" ? "conta vazia" : "erro de carga"}`}</span>
         <button onClick={() => setDemoOpen(true)} className="underline underline-offset-2 hidden md:inline">opções da demonstração</button>
       </div>}
+
+      {/* Conexão (modo conectado) */}
+      {mode === "api" && (!online || fromCache || queue.length > 0) && (
+        <div role="status" className={cx("text-sm font-semibold px-4 py-1.5 text-center", online ? "bg-info-bg text-info" : "bg-warn-bg text-warn")}>
+          {!online ? "Sem internet. Abastecimentos ficam guardados neste aparelho e são enviados quando a conexão voltar." : fromCache ? "Mostrando a última cópia guardada neste aparelho." : ""}
+          {queue.length > 0 && <> {" "}<a href="#abastecimento" className="underline underline-offset-2">{queue.length} na fila</a></>}
+        </div>
+      )}
 
       {/* Barra superior */}
       <header className="sticky top-0 z-30 bg-paper/95 backdrop-blur border-b border-line">

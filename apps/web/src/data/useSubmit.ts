@@ -21,7 +21,10 @@ export function useSubmit(setErrors: (e: Record<string, string>) => void) {
       if (err instanceof ValidationError) {
         setErrors(err.fields);
         if (err.fields._) toast(err.fields._, "erro");
-      } else if (err instanceof ApiError) toast(err.status === 403 ? "Seu papel não permite esta ação." : err.message, "erro");
+      } else if (err instanceof ApiError) toast(
+        err.status === 403 ? "Seu papel não permite esta ação."
+          : err.status === 0 ? "Sem internet. Sem conexão, só abastecimentos podem ser registrados (ficam na fila do aparelho). Nada foi gravado."
+          : err.message, "erro");
       else { toast("Algo deu errado. Nada foi gravado.", "erro"); console.error(err); }
     } finally { setBusy(false); }
   };
