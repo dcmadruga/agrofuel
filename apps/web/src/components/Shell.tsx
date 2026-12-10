@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { useDemo } from "@/data/store";
 import { cx, Sheet, Button } from "./ui";
-import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcEngrenagem, IcMais, IcX } from "./icons";
+import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcMais, IcX } from "./icons";
 import type { Route } from "./router";
 
 export const NAV: { route: Route; label: string; icon: (p: React.SVGProps<SVGSVGElement>) => ReactNode }[] = [
@@ -71,7 +71,7 @@ function DemoPanel({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function Shell({ route, go, children }: { route: Route; go: (r: Route) => void; children: ReactNode }) {
+export function Shell({ route, children }: { route: Route; go?: (r: Route) => void; children: ReactNode }) {
   const { state, toasts, scenario } = useDemo();
   const [demoOpen, setDemoOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -106,7 +106,7 @@ export function Shell({ route, go, children }: { route: Route; go: (r: Route) =>
       {/* Faixa de demonstração */}
       <div className="bg-diesel text-diesel-ink text-sm font-semibold px-4 py-1.5 flex items-center justify-center gap-3 text-center">
         <span>Protótipo com dados de demonstração fictícios{scenario !== "normal" && ` · visualizando: ${scenario === "vazio" ? "conta vazia" : "erro de carga"}`}</span>
-        <button onClick={() => setDemoOpen(true)} className="underline underline-offset-2 hidden md:inline">opções</button>
+        <button onClick={() => setDemoOpen(true)} className="underline underline-offset-2 hidden md:inline">opções da demonstração</button>
       </div>
 
       {/* Barra superior */}
@@ -114,10 +114,6 @@ export function Shell({ route, go, children }: { route: Route; go: (r: Route) =>
         <div className="flex items-center gap-3 px-4 md:px-8 h-16 md:h-[80px]">
           <span className="md:hidden"><Logo /></span>
           <div className="hidden md:block min-w-0"><FarmTiles /></div>
-          <div className="hidden md:flex items-center gap-2 ml-auto">
-            <Button variant="ghost" size="sm" onClick={() => setDemoOpen(true)}><IcEngrenagem width={18} />Demonstração</Button>
-            <Button variant="primary" onClick={() => go("abastecimento")}><IcBomba width={20} />Novo abastecimento</Button>
-          </div>
         </div>
         <div className="md:hidden px-4 border-t border-line/70"><FarmTiles /></div>
       </header>

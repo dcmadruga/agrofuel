@@ -130,7 +130,7 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     await p.click("header [role=radio]:has-text(\"GRUPO\"):visible"); ok("bloco selecionado", (await p.getAttribute("header [role=radio]:has-text(\"GRUPO\"):visible", "aria-checked")) === "true");
     // automação: cadastro
     await p.evaluate(() => (location.hash = "automacao")); await p.waitForTimeout(300);
-    await p.click("header >> text=Demonstração").catch(()=>{});
+    
     await p.keyboard.press("Escape");
     await p.click("main >> button:has-text('Cadastrar dispositivo')"); await p.click("text=Salvar cadastro");
     ok("dispositivo valida", await p.isVisible("text=Informe um nome"));
@@ -141,17 +141,17 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     await p.evaluate(() => (location.hash = "automacao")); await p.waitForTimeout(400);
     ok("persistência no navegador", await p.isVisible("text=Medidor teste"));
     // cenários
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Conta vazia"); await p.waitForTimeout(900);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Conta vazia"); await p.waitForTimeout(900);
     await p.evaluate(() => (location.hash = "painel")); await p.waitForTimeout(200);
     ok("estado vazio", await p.isVisible("text=Nenhum tanque ou máquina cadastrado"));
     await p.screenshot({ path: `${SHOTS}/desktop-vazio.png` });
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Erro de carga"); await p.waitForTimeout(100);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Erro de carga"); await p.waitForTimeout(100);
     ok("estado de carregamento", await p.isVisible("[aria-busy=true]"));
     await p.waitForTimeout(900);
     ok("estado de erro", await p.isVisible("text=Não foi possível carregar"));
     await p.screenshot({ path: `${SHOTS}/desktop-erro.png` });
     await p.click("text=Tentar novamente"); await p.waitForTimeout(900);
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Restaurar dados"); await p.waitForTimeout(900);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Restaurar dados"); await p.waitForTimeout(900);
     ok("restaurar dados", !(await p.isVisible("text=Medidor teste")));
   } else {
     // mobile: abastecer pelo botão central
