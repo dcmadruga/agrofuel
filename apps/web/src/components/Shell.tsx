@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { useDemo } from "@/data/store";
-import { cx, Sheet, Button, Select } from "./ui";
+import { cx, Sheet, Button } from "./ui";
 import { IcPainel, IcBomba, IcTanque, IcTrator, IcConsumo, IcAuto, IcEngrenagem, IcMais, IcX } from "./icons";
 import type { Route } from "./router";
 
@@ -28,16 +28,28 @@ export function Logo({ light }: { light?: boolean }) {
   );
 }
 
-function FarmPicker({ className }: { className?: string }) {
+/** Blocos de seleção de propriedade: o grupo (todas) e uma por fazenda. */
+function FarmTiles() {
   const { state, farmId, setFarmId, status } = useDemo();
+  const split = (name: string) => { const w = name.toUpperCase().split(" "); return [w[0], w.slice(1).join(" ")]; };
+  const tiles = [
+    { id: "all", top: "GRUPO", bottom: "TODAS", title: `${state.company.name}: todas as propriedades` },
+    ...state.farms.map((f) => { const [t, c] = f.tag && f.code ? [f.tag, f.code] : split(f.name); return { id: f.id, top: t, bottom: c, title: `${f.name} · ${f.city}` }; }),
+  ];
   return (
-    <label className={cx("flex items-center gap-2", className)}>
-      <span className="sr-only">Propriedade</span>
-      <Select value={farmId} onChange={(e) => setFarmId(e.target.value)} disabled={status !== "ready"} className="!min-h-10 !py-0 font-semibold w-full md:w-auto max-w-[15rem]">
-        <option value="all">Todas as fazendas</option>
-        {state.farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-      </Select>
-    </label>
+    <div role="radiogroup" aria-label="Propriedade" className="flex gap-2 overflow-x-auto py-2.5 -mx-4 px-4 md:mx-0 md:px-0 [scrollbar-width:none]">
+      {tiles.map((t) => {
+        const on = farmId === t.id;
+        return (
+          <button key={t.id} role="radio" aria-checked={on} title={t.title} disabled={status !== "ready"} onClick={() => setFarmId(t.id)}
+            className={cx("shrink-0 min-w-[68px] h-[60px] px-2.5 rounded-2xl flex flex-col items-center justify-center leading-[1.05] font-extrabold uppercase text-center transition-colors disabled:opacity-60",
+              on ? "bg-diesel text-diesel-ink shadow-[inset_0_-3px_0_rgba(0,0,0,.18)]" : "bg-cab text-cab-ink hover:bg-cab-2 shadow-[inset_0_-3px_0_rgba(0,0,0,.25)]")}>
+            <span className="text-[13px] tracking-wide">{t.top}</span>
+            <span className="text-[13px] tracking-wide">{t.bottom}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -99,14 +111,15 @@ export function Shell({ route, go, children }: { route: Route; go: (r: Route) =>
 
       {/* Barra superior */}
       <header className="sticky top-0 z-30 bg-paper/95 backdrop-blur border-b border-line">
-        <div className="flex items-center gap-3 px-4 md:px-8 h-16">
+        <div className="flex items-center gap-3 px-4 md:px-8 h-16 md:h-[80px]">
           <span className="md:hidden"><Logo /></span>
-          <FarmPicker className="flex-1 min-w-0 justify-end md:justify-start md:flex-none" />
+          <div className="hidden md:block min-w-0"><FarmTiles /></div>
           <div className="hidden md:flex items-center gap-2 ml-auto">
             <Button variant="ghost" size="sm" onClick={() => setDemoOpen(true)}><IcEngrenagem width={18} />Demonstração</Button>
             <Button variant="primary" onClick={() => go("abastecimento")}><IcBomba width={20} />Novo abastecimento</Button>
           </div>
         </div>
+        <div className="md:hidden px-4 border-t border-line/70"><FarmTiles /></div>
       </header>
 
       <main className="px-4 md:px-8 py-6 pb-32 md:pb-12 max-w-[1240px]">{children}</main>

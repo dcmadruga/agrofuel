@@ -8,7 +8,8 @@ export type MachineType = "trator" | "colheitadeira" | "pulverizador" | "caminha
 export type RecordSource = "manual" | "semiautomatico" | "automatico";
 
 export interface Company { id: ID; name: string }
-export interface Farm { id: ID; companyId: ID; name: string; city: string }
+/** `tag` e `code` são as duas linhas do bloco de seleção (ex.: "FAZ" / "STA CLARA"). */
+export interface Farm { id: ID; companyId: ID; name: string; city: string; tag?: string; code?: string }
 export interface FuelProduct { id: ID; name: string; unit: "L" }
 export interface Operator { id: ID; farmIds: ID[]; name: string; role: "operador" | "motorista" | "responsavel" | "gestor" }
 export interface Activity { id: ID; name: string }

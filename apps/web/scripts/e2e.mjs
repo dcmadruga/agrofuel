@@ -125,9 +125,9 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     ok("gráfico de evolução", await p.isVisible("text=Evolução por ciclo"));
     await p.screenshot({ path: `${SHOTS}/desktop-consumo-t01.png`, fullPage: true });
     // farm filter
-    await p.selectOption("header select", "f-bv"); await p.waitForTimeout(200);
+    await p.click("header [role=radio][title^=\"Sítio Boa Vista\"]:visible"); await p.waitForTimeout(200);
     ok("filtro de propriedade", !(await p.isVisible("text=T01 · Trator 6155J")));
-    await p.selectOption("header select", "all");
+    await p.click("header [role=radio]:has-text(\"GRUPO\"):visible"); ok("bloco selecionado", (await p.getAttribute("header [role=radio]:has-text(\"GRUPO\"):visible", "aria-checked")) === "true");
     // automação: cadastro
     await p.evaluate(() => (location.hash = "automacao")); await p.waitForTimeout(300);
     await p.click("header >> text=Demonstração").catch(()=>{});
