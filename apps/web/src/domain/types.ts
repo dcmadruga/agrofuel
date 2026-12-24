@@ -8,10 +8,16 @@ export type MachineType = "trator" | "colheitadeira" | "pulverizador" | "caminha
 export type RecordSource = "manual" | "semiautomatico" | "automatico";
 
 export interface Company { id: ID; name: string }
-export interface Farm { id: ID; companyId: ID; name: string; city: string }
+/** `tag` e `code` são as duas linhas do bloco de seleção (ex.: "FAZ" / "STA CLARA"). */
+export interface Farm { id: ID; companyId: ID; name: string; city: string; tag?: string; code?: string }
 export interface FuelProduct { id: ID; name: string; unit: "L" }
 export interface Operator { id: ID; farmIds: ID[]; name: string; role: "operador" | "motorista" | "responsavel" | "gestor" }
 export interface Activity { id: ID; name: string }
+
+/** O que fazer quando o abastecimento pede mais do que o saldo calculado do tanque. */
+export type InsufficientBalancePolicy = "bloquear" | "liberar_com_justificativa";
+export interface FarmSettings { insufficientBalance: InsufficientBalancePolicy }
+export const defaultFarmSettings: FarmSettings = { insufficientBalance: "bloquear" };
 
 export interface Tank {
   id: ID; farmId: ID; name: string; productId: ID;
@@ -34,14 +40,16 @@ export type MovementType =
   | "transferencia_entrada"
   | "ajuste_positivo"
   | "ajuste_negativo"
-  | "estorno";
+  | "estorno"
+  /** Só no modo conectado: resume o histórico mais antigo que não foi carregado. */
+  | "saldo_anterior";
 
 /** Livro de movimentações: só recebe inserções. O saldo é a soma de `liters`. */
 export interface StockMovement {
   id: ID; farmId: ID; tankId: ID; type: MovementType;
   liters: number; // com sinal: + entra no tanque, - sai
   at: string; byId: ID; reason?: string;
-  ref: { kind: "abastecimento" | "recebimento" | "transferencia" | "inventario" | "estorno"; id: ID };
+  ref: { kind: "abastecimento" | "recebimento" | "transferencia" | "inventario" | "estorno" | "historico"; id: ID };
   reversesId?: ID; linkedId?: ID;
 }
 
@@ -50,6 +58,8 @@ export interface Refueling {
   liters: number; meter: number | null; fullTank: boolean; activityId?: ID;
   at: string; source: RecordSource; notes?: string; meterJustification?: string;
   movementId: ID; status: "confirmado" | "estornado";
+  /** Preenchido quando o abastecimento foi liberado acima do saldo calculado. */
+  balanceOverride?: { balanceBefore: number; justification: string };
   reversal?: { at: string; byId: ID; reason: string; movementId: ID };
 }
 
@@ -92,6 +102,12 @@ export interface DemoState {
   inventories: InventoryCount[];
   devices: Device[];
   audit: AuditEntry[];
+  /** Configurações operacionais por propriedade. */
+  farmSettings: Record<ID, FarmSettings>;
   /** Usuário fictício "logado" no protótipo. */
   currentUserId: ID;
+  /** Modo conectado: fornecedores cadastrados (no protótipo o fornecedor é texto livre). */
+  suppliers?: { id: ID; name: string; active: boolean }[];
+  /** Modo conectado: nomes dos usuários da empresa, para mostrar quem fez cada registro. */
+  userNames?: Record<ID, string>;
 }

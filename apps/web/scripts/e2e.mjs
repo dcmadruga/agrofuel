@@ -81,6 +81,35 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     const comboioCard = await p.locator("text=Comboio").first().locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]").locator("p.tnum").first().textContent();
     const firstAfter = await p.locator("tbody tr").first().locator("td").last().textContent();
     ok("saldo após = saldo do tanque", comboioCard.replace(/\D/g, "").startsWith(firstAfter.split(",")[0].replace(/\D/g, "")), `${comboioCard} vs ${firstAfter}`);
+    // regra de saldo insuficiente: bloqueado por padrão, liberado com justificativa após configurar
+    const comboioBal = Number((await p.locator("text=Comboio").first().locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]").locator("p.tnum").first().textContent()).replace(/\D/g, ""));
+    await p.click("button:has-text('Transferência')");
+    await p.selectOption("#tf", "t-comboio"); await p.selectOption("#tt", "t-sede"); await p.fill("#tl", String(comboioBal - 20));
+    await p.click("text=Registrar transferência"); await p.waitForTimeout(200);
+    await p.evaluate(() => (location.hash = "abastecimento")); await p.waitForTimeout(300);
+    await p.click("button[role=radio]:has-text('T01')"); await p.selectOption("#op", { index: 1 }); await p.selectOption("#pump", "b-2");
+    await p.fill("#lt", "100");
+    { const ph = await p.locator("#mt").getAttribute("placeholder"); await p.fill("#mt", String(Number(ph.replace(/\./g, "").replace(",", ".")) + 3).replace(".", ",")); }
+    await p.click("form button[type=submit]");
+    ok("sem saldo: bloqueado por padrão", await p.isVisible("text=A liberação pode ser ativada"));
+    await p.evaluate(() => (location.hash = "estoque")); await p.waitForTimeout(300);
+    await p.click("button:has-text('Regras')");
+    await p.check("input[name=pol-f-sc][value=liberar_com_justificativa]");
+    await p.click("text=Salvar regras");
+    ok("regra salva", await p.isVisible("text=Regras de estoque salvas"));
+    await p.evaluate(() => (location.hash = "abastecimento")); await p.waitForTimeout(300);
+    await p.click("button[role=radio]:has-text('T01')"); await p.selectOption("#op", { index: 1 }); await p.selectOption("#pump", "b-2");
+    await p.fill("#lt", "100");
+    { const ph = await p.locator("#mt").getAttribute("placeholder"); await p.fill("#mt", String(Number(ph.replace(/\./g, "").replace(",", ".")) + 3).replace(".", ",")); }
+    await p.click("form button[type=submit]");
+    ok("liberado exige justificativa", await p.isVisible("text=descreva o motivo"));
+    await p.fill("#bj", "Recebimento de hoje ainda não lançado");
+    await p.click("form button[type=submit]"); await p.waitForSelector("text=Confirmar abastecimento");
+    await p.screenshot({ path: `${SHOTS}/desktop-sem-saldo-revisao.png` });
+    await p.click("[role=dialog] button:has-text('Confirmar')");
+    ok("abastecimento acima do saldo registrado", await p.isVisible("text=Abastecimento registrado"));
+    await p.evaluate(() => (location.hash = "painel")); await p.waitForTimeout(300);
+    ok("alerta de saldo negativo", await p.isVisible("text=Saldo negativo: Comboio"));
     // máquina nova
     await p.evaluate(() => (location.hash = "maquinas")); await p.waitForTimeout(300);
     await p.click("text=Nova máquina"); await p.click("text=Salvar máquina");
@@ -96,12 +125,12 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     ok("gráfico de evolução", await p.isVisible("text=Evolução por ciclo"));
     await p.screenshot({ path: `${SHOTS}/desktop-consumo-t01.png`, fullPage: true });
     // farm filter
-    await p.selectOption("header select", "f-bv"); await p.waitForTimeout(200);
+    await p.click("header [role=radio][title^=\"Sítio Boa Vista\"]:visible"); await p.waitForTimeout(200);
     ok("filtro de propriedade", !(await p.isVisible("text=T01 · Trator 6155J")));
-    await p.selectOption("header select", "all");
+    await p.click("header [role=radio]:has-text(\"GRUPO\"):visible"); ok("bloco selecionado", (await p.getAttribute("header [role=radio]:has-text(\"GRUPO\"):visible", "aria-checked")) === "true");
     // automação: cadastro
     await p.evaluate(() => (location.hash = "automacao")); await p.waitForTimeout(300);
-    await p.click("header >> text=Demonstração").catch(()=>{});
+    
     await p.keyboard.press("Escape");
     await p.click("main >> button:has-text('Cadastrar dispositivo')"); await p.click("text=Salvar cadastro");
     ok("dispositivo valida", await p.isVisible("text=Informe um nome"));
@@ -112,17 +141,17 @@ try { for (const [label, vp] of [["desktop", { width: 1440, height: 900 }], ["mo
     await p.evaluate(() => (location.hash = "automacao")); await p.waitForTimeout(400);
     ok("persistência no navegador", await p.isVisible("text=Medidor teste"));
     // cenários
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Conta vazia"); await p.waitForTimeout(900);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Conta vazia"); await p.waitForTimeout(900);
     await p.evaluate(() => (location.hash = "painel")); await p.waitForTimeout(200);
     ok("estado vazio", await p.isVisible("text=Nenhum tanque ou máquina cadastrado"));
     await p.screenshot({ path: `${SHOTS}/desktop-vazio.png` });
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Erro de carga"); await p.waitForTimeout(100);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Erro de carga"); await p.waitForTimeout(100);
     ok("estado de carregamento", await p.isVisible("[aria-busy=true]"));
     await p.waitForTimeout(900);
     ok("estado de erro", await p.isVisible("text=Não foi possível carregar"));
     await p.screenshot({ path: `${SHOTS}/desktop-erro.png` });
     await p.click("text=Tentar novamente"); await p.waitForTimeout(900);
-    await p.click("header >> text=Demonstração"); await p.click("[role=dialog] >> text=Restaurar dados"); await p.waitForTimeout(900);
+    await p.click("text=opções da demonstração"); await p.click("[role=dialog] >> text=Restaurar dados"); await p.waitForTimeout(900);
     ok("restaurar dados", !(await p.isVisible("text=Medidor teste")));
   } else {
     // mobile: abastecer pelo botão central

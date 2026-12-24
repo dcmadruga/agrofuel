@@ -1,0 +1,14 @@
+{
+  "name": "agrofuel",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "build": "npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api && npm run build -w agrofuel-web",
+    "db:migrate": "npm run migrate:deploy -w @agrofuel/db",
+    "db:seed": "npm run seed -w @agrofuel/db",
+    "dev:api": "npm run dev -w @agrofuel/api",
+    "dev:web": "npm run dev -w agrofuel-web",
+    "test": "npm test -w @agrofuel/domain -w @agrofuel/api -w agrofuel-web"
+  },
+  "engines": { "node": ">=22.12" }
+}

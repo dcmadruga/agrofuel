@@ -1,6 +1,6 @@
 // Comandos do protótipo. Cada comando valida, grava o registro e a
 // movimentação juntos (equivalente à transação da Fase 4) e registra auditoria.
-import type { DemoState, ID, Machine, Device, InventoryCount } from "@/domain/types";
+import { defaultFarmSettings, type DemoState, type FarmSettings, type ID, type Machine, type Device, type InventoryCount } from "@/domain/types";
 import { tankBalance, round1 } from "@/domain/stock";
 import { lastMeter } from "@/domain/consumption";
 
@@ -18,7 +18,11 @@ function audit(s: DemoState, action: string, entity: string, entityId: ID, detai
 export interface RefuelInput {
   machineId: ID; operatorId: ID; pumpId: ID; liters: number | null; meter: number | null;
   fullTank: boolean; activityId?: ID; notes?: string; meterJustification?: string;
+  /** Obrigatória quando a quantidade passa do saldo e a fazenda libera com justificativa. */
+  balanceJustification?: string;
 }
+
+export const farmSettings = (s: DemoState, farmId: ID): FarmSettings => s.farmSettings?.[farmId] ?? defaultFarmSettings;
 
 export function validateRefuel(s: DemoState, i: RefuelInput) {
   const e: Record<string, string> = {};
@@ -30,6 +34,7 @@ export function validateRefuel(s: DemoState, i: RefuelInput) {
   if (i.liters == null || isNaN(i.liters)) e.liters = "Informe a quantidade em litros.";
   else if (i.liters <= 0) e.liters = "A quantidade deve ser maior que zero.";
   const warnings: string[] = [];
+  let overBalance: { balance: number; tankName: string } | null = null;
   if (m && pump) {
     const tank = s.tanks.find((t) => t.id === pump.tankId)!;
     if (tank.productId !== m.productId) {
@@ -37,7 +42,14 @@ export function validateRefuel(s: DemoState, i: RefuelInput) {
       e.pumpId = `Esta bomba tem ${pn(tank.productId)}, mas a máquina usa ${pn(m.productId)}.`;
     }
     const bal = tankBalance(s.movements, tank.id);
-    if (i.liters && i.liters > bal) e.liters = `Saldo insuficiente no ${tank.name}: ${fmtL(bal)} disponíveis.`;
+    if (i.liters && i.liters > bal) {
+      if (farmSettings(s, tank.farmId).insufficientBalance === "bloquear") {
+        e.liters = `Saldo insuficiente no ${tank.name}: ${fmtL(bal)} disponíveis. A liberação pode ser ativada nas regras de estoque da fazenda.`;
+      } else {
+        overBalance = { balance: bal, tankName: tank.name };
+        if ((i.balanceJustification?.trim().length ?? 0) < 10) e.balanceJustification = "Quantidade acima do saldo calculado: descreva o motivo (mín. 10 caracteres).";
+      }
+    }
     if (i.liters && i.liters > m.tankCapacity * 1.05) e.liters = `Acima da capacidade do tanque da máquina (${fmtL(m.tankCapacity)}).`;
   }
   if (m && m.meterType !== "nenhum") {
@@ -47,7 +59,8 @@ export function validateRefuel(s: DemoState, i: RefuelInput) {
     else if (i.meter < last && !i.meterJustification?.trim()) e.meter = `Leitura menor que a última (${last.toLocaleString("pt-BR")} ${unit}). Corrija ou informe uma justificativa.`;
     else if (i.meter - last > (m.meterType === "hodometro" ? 3000 : 200)) warnings.push(`Salto grande desde a última leitura (+${round1(i.meter - last).toLocaleString("pt-BR")} ${unit}). Confira antes de confirmar.`);
   }
-  return { errors: e, warnings };
+  if (overBalance) warnings.push(`Acima do saldo calculado do ${overBalance.tankName} (${fmtL(overBalance.balance)}). O saldo ficará negativo até um recebimento ou inventário.`);
+  return { errors: e, warnings, overBalance };
 }
 
 export function addRefuel(s: DemoState, i: RefuelInput): [DemoState, ID] {
@@ -57,17 +70,32 @@ export function addRefuel(s: DemoState, i: RefuelInput): [DemoState, ID] {
   const pump = s.pumps.find((x) => x.id === i.pumpId)!;
   const id = uid("ab"); const mid = uid("mv"); const at = now();
   const liters = round1(i.liters!);
+  const balanceBefore = tankBalance(s.movements, pump.tankId);
+  const override = liters > balanceBefore ? { balanceBefore, justification: i.balanceJustification!.trim() } : undefined;
   return [{
     ...s,
     refuelings: [...s.refuelings, {
       id, farmId: m.farmId, machineId: m.id, operatorId: i.operatorId, tankId: pump.tankId, pumpId: pump.id, productId: m.productId,
       liters, meter: m.meterType === "nenhum" ? null : i.meter, fullTank: i.fullTank, activityId: i.activityId || undefined,
       at, source: "manual", notes: i.notes?.trim() || undefined, meterJustification: i.meterJustification?.trim() || undefined,
-      movementId: mid, status: "confirmado",
+      movementId: mid, status: "confirmado", balanceOverride: override,
     }],
     movements: [...s.movements, { id: mid, farmId: m.farmId, tankId: pump.tankId, type: "saida_abastecimento", liters: -liters, at, byId: i.operatorId, ref: { kind: "abastecimento", id } }],
-    audit: audit(s, "Abastecimento registrado", "abastecimento", id, `${m.code} · ${fmtL(liters)}`),
+    audit: override
+      ? audit(s, "Abastecimento liberado acima do saldo", "abastecimento", id, `${m.code} · ${fmtL(liters)} com saldo de ${fmtL(balanceBefore)} · ${override.justification}`)
+      : audit(s, "Abastecimento registrado", "abastecimento", id, `${m.code} · ${fmtL(liters)}`),
   }, id];
+}
+
+export function setFarmSettings(s: DemoState, farmId: ID, settings: FarmSettings): DemoState {
+  const before = farmSettings(s, farmId);
+  if (before.insufficientBalance === settings.insufficientBalance) return s;
+  const label = (p: FarmSettings["insufficientBalance"]) => (p === "bloquear" ? "bloquear" : "liberar com justificativa");
+  return {
+    ...s,
+    farmSettings: { ...s.farmSettings, [farmId]: settings },
+    audit: audit(s, "Regra de saldo insuficiente alterada", "propriedade", farmId, `${label(before.insufficientBalance)} → ${label(settings.insufficientBalance)}`),
+  };
 }
 
 export function reverseRefuel(s: DemoState, refuelId: ID, reason: string): DemoState {

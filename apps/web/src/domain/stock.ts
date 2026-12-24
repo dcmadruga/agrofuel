@@ -38,6 +38,7 @@ export const movementLabel: Record<MovementType, string> = {
   ajuste_positivo: "Ajuste positivo",
   ajuste_negativo: "Ajuste negativo",
   estorno: "Estorno",
+  saldo_anterior: "Saldo anterior (histórico resumido)",
 };
 
 export function round1(n: number) {

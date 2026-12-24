@@ -2,47 +2,87 @@
 
 Plataforma SaaS multiempresa de gestão de combustível e abastecimento agrícola.
 
-**Fase atual:** Fase 2 — protótipo navegável (sem backend; dados de demonstração fictícios).
+**Fase atual:** Fase 5 — offline e AgroFuel Connect: o web vira app instalável que registra abastecimentos
+sem internet e sincroniza sem duplicar; a API recebe eventos de equipamentos por adaptador (por enquanto só o
+genérico de referência, testado com simulador). Nenhum fabricante real foi validado e o Connect não envia
+comandos a bombas.
 
-## Executar o protótipo localmente
+O web (`apps/web`) tem dois modos:
+- **demonstração** (padrão): dados fictícios no navegador, publicado como página para avaliação;
+- **conectado**: com `NEXT_PUBLIC_API_URL` definido, pede login, escolhe a empresa e usa a API.
 
-Requisitos: Node.js 22+ e npm.
+## Requisitos
+
+Node.js 22.12+, npm 10+ e PostgreSQL 16 (ou Docker).
+
+## Primeira execução
 
 ```bash
-cd apps/web
+cp .env.example .env
+docker compose up -d          # Postgres com os papéis agrofuel_owner e agrofuel_app
 npm install
-npm run dev          # desenvolvimento em http://localhost:3000
+npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api
+npm run db:migrate            # aplica as migrations
+npm run db:seed               # duas empresas fictícias para desenvolvimento
+npm run dev:api               # http://localhost:4000/api/v1
+npm run dev:web               # demonstração em http://localhost:3000
 ```
 
-Versão estática, igual à publicada:
+Web conectado à API (em outro terminal, com a API rodando):
 
 ```bash
-npm run build:demo   # gera apps/web/out
-npm start            # serve em http://localhost:4500
+echo "NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1" > apps/web/.env.local
+npm run dev:web               # http://localhost:3000: tela de login com as contas fictícias do seed
 ```
 
-Testes:
+Contas fictícias do seed: `marina@horizonte.demo` (administradora), `paulo@horizonte.demo` (responsável pelo
+combustível), `ana@horizonte.demo` (operadora, só Sítio Boa Vista) e `carlos@vizinha.demo` (outra empresa).
+
+Sem Docker: rode `infra/postgres/init.sql` como superusuário no seu Postgres.
+
+Login de desenvolvimento (só com `AUTH_DEV_LOGIN=true`, nunca em produção):
 
 ```bash
-npm test             # testes unitários (saldo, estorno, transferência, inventário, consumo)
-npm run e2e          # fluxos no navegador, celular e desktop (precisa de npm start rodando e do Chrome)
+curl -X POST localhost:4000/api/v1/dev/token -H 'content-type: application/json' -d '{"email":"marina@horizonte.demo"}'
+curl localhost:4000/api/v1/me -H "authorization: Bearer <token>"
+curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-company-id: <id da empresa em /me>"
+```
+
+## Simulador de equipamento (Fase 5)
+
+Com a API rodando e o seed recém-rodado, o script abaixo imita um medidor de bomba usando o dispositivo
+**fictício** do seed. Não há equipamento real envolvido.
+
+```bash
+node scripts/simulate-device.mjs --preparar   # --preparar transfere 1000 L da Sede para o comboio (vazio no seed)
+node scripts/simulate-device.mjs normal duplicado queda-de-rede sem-maquina invalido chave-errada
+```
+
+Os eventos aparecem na tela de Automação do web conectado, onde dá para completar e reprocessar.
+
+## Testes
+
+```bash
+npm test     # domínio, API (com Postgres real, banco agrofuel_test) e protótipo
+npm run e2e -w agrofuel-web       # demonstração no navegador (Chrome; web exportada em :4500)
+npm run e2e:api -w agrofuel-web   # modo conectado (API em :4000 com WEB_ORIGIN=http://localhost:4600,
+                                  # seed recém-rodado, web exportada com NEXT_PUBLIC_API_URL servida em :4600)
 ```
 
 ## Estrutura
 
 ```
-apps/web/            Next.js + React + TypeScript + Tailwind (protótipo; PWA depois)
-  src/app/           entrada da aplicação
-  src/components/    design system e layout (menu lateral / barra inferior)
-  src/screens/       Painel, Abastecimento, Estoque, Máquinas, Consumo, Automação
-  src/data/          repositório demo em memória + localStorage (vira cliente da API na Fase 3)
-  src/domain/        tipos e cálculos puros (vira packages/domain)
-docs/                decisões de arquitetura e status
+apps/api/            NestJS: auth, tenancy, empresas, fazendas, membros, auditoria, cadastros, compras,
+                     estoque, abastecimentos e relatórios
+apps/web/            Next.js: telas (modo demonstração ou conectado à API)
+packages/domain/     papéis, permissões, esquemas Zod e cálculo de consumo, compartilhados
+packages/db/         schema Prisma, migrations (incl. Row Level Security), seed
+infra/postgres/      criação dos papéis do banco
+docs/                arquitetura, API e status
 ```
-
-`apps/api` (NestJS) e `packages/{domain,db}` entram na Fase 3, conforme [docs/arquitetura.md](docs/arquitetura.md).
 
 ## Documentos
 
-- [docs/arquitetura.md](docs/arquitetura.md): resumo da Fase 1 (arquitetura, conflitos, decisões em aberto)
-- [docs/status.md](docs/status.md): o que está concluído, pendente e riscos
+- [docs/arquitetura.md](docs/arquitetura.md): decisões de arquitetura
+- [docs/api.md](docs/api.md): endpoints da API v1
+- [docs/status.md](docs/status.md): concluído, pendente e riscos

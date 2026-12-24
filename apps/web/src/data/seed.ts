@@ -38,8 +38,8 @@ export function buildDemoState(today = new Date()): DemoState {
 
   const company = { id: "co-1", name: "Agropecuária Horizonte (demonstração)" };
   const farms = [
-    { id: "f-sc", companyId: company.id, name: "Fazenda Santa Clara", city: "Rio Verde – GO" },
-    { id: "f-bv", companyId: company.id, name: "Sítio Boa Vista", city: "Montividiu – GO" },
+    { id: "f-sc", companyId: company.id, name: "Fazenda Santa Clara", city: "Rio Verde – GO", tag: "FAZ", code: "STA CLARA" },
+    { id: "f-bv", companyId: company.id, name: "Sítio Boa Vista", city: "Montividiu – GO", tag: "SÍTIO", code: "BOA VISTA" },
   ];
   const products = [
     { id: "p-s10", name: "Diesel S10", unit: "L" as const },
@@ -213,6 +213,7 @@ export function buildDemoState(today = new Date()): DemoState {
       { id: "d-2", farmId: "f-sc", name: "Sensor de nível do Tanque Sede", kind: "sensor_nivel", tankId: "t-sede", manufacturer: "A definir (equipamento piloto)", model: "A definir", serial: "—", protocol: "A definir", createdAt: at(DAYS - 5, 9, 20) },
     ],
     audit,
+    farmSettings: { "f-sc": { insufficientBalance: "bloquear" }, "f-bv": { insufficientBalance: "bloquear" } },
     currentUserId: "u-gestor",
   };
 }

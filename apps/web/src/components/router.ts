@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 
-export type Route = "painel" | "abastecimento" | "estoque" | "maquinas" | "consumo" | "automacao" | `maquina-${string}`;
-const KNOWN = ["painel", "abastecimento", "estoque", "maquinas", "consumo", "automacao"];
+export type Route = "painel" | "abastecimento" | "estoque" | "maquinas" | "consumo" | "automacao" | "cadastros" | `maquina-${string}`;
+const KNOWN = ["painel", "abastecimento", "estoque", "maquinas", "consumo", "automacao", "cadastros"];
 
 function parse(): Route {
   const h = typeof window === "undefined" ? "" : window.location.hash.slice(1);

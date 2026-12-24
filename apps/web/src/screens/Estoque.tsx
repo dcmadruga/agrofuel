@@ -1,18 +1,20 @@
 "use client";
 import { useMemo, useState } from "react";
 import { useDemo, useScoped } from "@/data/store";
-import { addReceipt, addTransfer, addInventory, ValidationError } from "@/data/commands";
+import { farmSettings } from "@/data/commands";
+import { useSubmit } from "@/data/useSubmit";
+import type { InsufficientBalancePolicy } from "@/domain/types";
 import { balancesByTank, statement, movementLabel } from "@/domain/stock";
 import { L, nf, dt, daysAgo, brl } from "@/domain/format";
 import type { MovementType, InventoryCount } from "@/domain/types";
 import { Button, Card, Field, Input, Select, Textarea, PageHeader, Badge, Sheet, EmptyState, Level, cx } from "@/components/ui";
-import { IcEntrada, IcTransfer, IcRegua, IcTanque } from "@/components/icons";
+import { IcEntrada, IcTransfer, IcRegua, IcTanque, IcEngrenagem } from "@/components/icons";
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/\./g, "").replace(",", ".")));
-type Dlg = null | "entrada" | "transferencia" | "inventario";
+type Dlg = null | "entrada" | "transferencia" | "inventario" | "regras";
 
 export function Estoque() {
-  const { state } = useDemo();
+  const { state, can, mode } = useDemo();
   const sc = useScoped();
   const bal = useMemo(() => balancesByTank(state), [state]);
   const [dlg, setDlg] = useState<Dlg>(null);
@@ -29,16 +31,17 @@ export function Estoque() {
   }, [state.movements, sc.movements, selTank, type, period]);
 
   if (!sc.tanks.length) {
-    return <><PageHeader title="Estoque" /><Card><EmptyState icon={<IcTanque />} title="Nenhum tanque cadastrado" text="O cadastro de tanques entra na Fase 4. Na conta de demonstração com dados, há três tanques prontos para testar." /></Card></>;
+    return <><PageHeader title="Estoque" /><Card><EmptyState icon={<IcTanque />} title="Nenhum tanque cadastrado" text={mode === "api" ? "Cadastre produtos, tanques e bombas em Cadastros para começar a registrar o estoque." : "Na conta de demonstração com dados, há três tanques prontos para testar."} action={mode === "api" && can("catalog.manage") ? <Button variant="dark" onClick={() => { window.location.hash = "cadastros"; }}>Ir para Cadastros</Button> : undefined} /></Card></>;
   }
 
   return (
     <>
       <PageHeader title="Estoque" subtitle="Saldo sempre calculado pelas movimentações. Nada é editado diretamente."
         actions={<>
-          <Button variant="dark" onClick={() => setDlg("entrada")}><IcEntrada width={18} />Recebimento</Button>
-          <Button onClick={() => setDlg("transferencia")}><IcTransfer width={18} />Transferência</Button>
-          <Button onClick={() => setDlg("inventario")}><IcRegua width={18} />Inventário</Button>
+          {can("stock.receive") && <Button variant="dark" onClick={() => setDlg("entrada")}><IcEntrada width={18} />Recebimento</Button>}
+          {can("stock.transfer") && <Button onClick={() => setDlg("transferencia")}><IcTransfer width={18} />Transferência</Button>}
+          {can("stock.inventory") && <Button onClick={() => setDlg("inventario")}><IcRegua width={18} />Inventário</Button>}
+          {can("farm.settings") && <Button variant="ghost" onClick={() => setDlg("regras")}><IcEngrenagem width={18} />Regras</Button>}
         </>} />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -52,9 +55,9 @@ export function Estoque() {
                   <p className="font-bold text-lg">{t.name}</p>
                   <p className="text-sm text-muted">{state.products.find((p) => p.id === t.productId)?.name} · {t.location} · {state.farms.find((f) => f.id === t.farmId)?.name}</p>
                 </div>
-                {b < t.minLevel ? <Badge tone="bad">abaixo do mínimo</Badge> : <Badge tone="ok">normal</Badge>}
+                {b < 0 ? <Badge tone="bad">saldo negativo</Badge> : b < t.minLevel ? <Badge tone="bad">abaixo do mínimo</Badge> : <Badge tone="ok">normal</Badge>}
               </div>
-              <p className="tnum text-[34px] font-extrabold leading-none mt-4">{nf(b)}<span className="text-lg text-muted font-bold"> L</span></p>
+              <p className={cx("tnum text-[34px] font-extrabold leading-none mt-4", b < 0 && "text-bad")}>{nf(b)}<span className="text-lg text-muted font-bold"> L</span></p>
               <p className="text-sm text-muted mb-3">de {nf(t.capacity)} L · mínimo {nf(t.minLevel)} L · livre {nf(t.capacity - b)} L</p>
               <Level value={b} capacity={t.capacity} min={t.minLevel} />
               <div className="flex items-center justify-between mt-4 gap-2">
@@ -105,6 +108,7 @@ export function Estoque() {
 
       <EntradaDlg key={"e" + tankId} open={dlg === "entrada"} onClose={() => setDlg(null)} defaultTank={tankId} />
       <TransferDlg open={dlg === "transferencia"} onClose={() => setDlg(null)} />
+      <RegrasDlg open={dlg === "regras"} onClose={() => setDlg(null)} />
       <InventarioDlg key={"i" + tankId} open={dlg === "inventario"} onClose={() => setDlg(null)} defaultTank={tankId} />
     </>
   );
@@ -117,6 +121,7 @@ export function Estoque() {
     }
     if (m.ref.kind === "recebimento") { const r = state.receipts.find((x) => x.id === m.ref.id); return r ? `${r.supplier} · ${r.document}${r.divergenceReason ? " · divergência justificada" : ""}` : ""; }
     if (m.ref.kind === "transferencia") { const t = state.transfers.find((x) => x.id === m.ref.id); const other = state.tanks.find((x) => x.id === (m.liters < 0 ? t?.toTankId : t?.fromTankId)); return `${m.liters < 0 ? "Para" : "De"} ${other?.name ?? ""}`; }
+    if (m.ref.kind === "historico") return "Soma das movimentações mais antigas, que não foram carregadas nesta tela";
     return m.reason ?? "";
   }
 }
@@ -130,23 +135,30 @@ function useForm<T extends Record<string, string | boolean>>(init: T) {
 }
 
 function EntradaDlg({ open, onClose, defaultTank }: { open: boolean; onClose: () => void; defaultTank: string }) {
-  const { state, run, toast } = useDemo();
+  const { state, actions, toast } = useDemo();
   const sc = useScoped();
   const { f, e, set, setE, reset } = useForm({ tankId: defaultTank, supplier: "", document: "", purchased: "", received: "", price: "", reason: "" });
+  const { busy, submit } = useSubmit(setE);
   const p = num(f.purchased), r = num(f.received), pr = num(f.price);
   const close = () => { reset(); onClose(); };
-  const save = () => {
-    try {
-      run((s) => addReceipt(s, { tankId: f.tankId, supplier: f.supplier, document: f.document, purchasedLiters: p, receivedLiters: r, unitPrice: pr, divergenceReason: f.reason }));
-      toast("Recebimento confirmado e entrada lançada no estoque."); close();
-    } catch (err) { if (err instanceof ValidationError) setE(err.fields); else throw err; }
-  };
+  const registered = state.suppliers; // modo conectado: fornecedor cadastrado
+  const save = () => submit(
+    () => actions.addReceipt({
+      tankId: f.tankId, supplier: registered ? registered.find((x) => x.id === f.supplier)?.name ?? "" : f.supplier, supplierId: registered ? f.supplier : undefined,
+      document: f.document, purchasedLiters: p, receivedLiters: r, unitPrice: pr, divergenceReason: f.reason,
+    }),
+    () => { toast("Recebimento confirmado e entrada lançada no estoque."); close(); },
+  );
   const suppliers = [...new Set(state.receipts.map((x) => x.supplier))];
   return (
-    <Sheet open={open} onClose={close} title="Registrar recebimento" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save}>Confirmar recebimento</Button></>}>
+    <Sheet open={open} onClose={close} title="Registrar recebimento" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save} disabled={busy}>{busy ? "Gravando…" : "Confirmar recebimento"}</Button></>}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field label="Tanque de destino" required htmlFor="rt" error={e.tankId}><Select id="rt" value={f.tankId} onChange={(x) => set({ tankId: x.target.value })} error={e.tankId}><option value="">Selecione</option>{sc.tanks.map((t) => <option key={t.id} value={t.id}>{t.name} ({state.products.find((p) => p.id === t.productId)?.name})</option>)}</Select></Field>
-        <Field label="Fornecedor" required htmlFor="rf" error={e.supplier}><Input id="rf" list="sup" value={f.supplier} onChange={(x) => set({ supplier: x.target.value })} error={e.supplier} /><datalist id="sup">{suppliers.map((s) => <option key={s} value={s} />)}</datalist></Field>
+        <Field label="Fornecedor" required htmlFor="rf" error={e.supplier} hint={registered && !registered.some((x) => x.active) ? "Nenhum fornecedor cadastrado: cadastre em Cadastros." : undefined}>
+          {registered
+            ? <Select id="rf" value={f.supplier} onChange={(x) => set({ supplier: x.target.value })} error={e.supplier}><option value="">Selecione</option>{registered.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
+            : <><Input id="rf" list="sup" value={f.supplier} onChange={(x) => set({ supplier: x.target.value })} error={e.supplier} /><datalist id="sup">{suppliers.map((s) => <option key={s} value={s} />)}</datalist></>}
+        </Field>
         <Field label="Documento" required htmlFor="rd" error={e.document} hint="Número da NF-e ou outro documento"><Input id="rd" value={f.document} onChange={(x) => set({ document: x.target.value })} error={e.document} /></Field>
         <Field label="Preço por litro (R$)" required htmlFor="rp" error={e.unitPrice}><Input id="rp" inputMode="decimal" value={f.price} onChange={(x) => set({ price: x.target.value })} error={e.unitPrice} placeholder="6,10" /></Field>
         <Field label="Litros comprados" required htmlFor="rc" error={e.purchasedLiters}><Input id="rc" inputMode="decimal" value={f.purchased} onChange={(x) => set({ purchased: x.target.value })} error={e.purchasedLiters} /></Field>
@@ -161,17 +173,18 @@ function EntradaDlg({ open, onClose, defaultTank }: { open: boolean; onClose: ()
 }
 
 function TransferDlg({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { state, run, toast } = useDemo();
+  const { state, actions, toast } = useDemo();
   const sc = useScoped();
   const bal = balancesByTank(state);
   const { f, e, set, setE, reset } = useForm({ from: "", to: "", liters: "", reason: "" });
+  const { busy, submit } = useSubmit(setE);
   const close = () => { reset(); onClose(); };
-  const save = () => {
-    try { run((s) => addTransfer(s, { fromTankId: f.from, toTankId: f.to, liters: num(f.liters), reason: f.reason })); toast("Transferência registrada: saída e entrada vinculadas."); close(); }
-    catch (err) { if (err instanceof ValidationError) setE(err.fields); else throw err; }
-  };
+  const save = () => submit(
+    () => actions.addTransfer({ fromTankId: f.from, toTankId: f.to, liters: num(f.liters), reason: f.reason }),
+    () => { toast("Transferência registrada: saída e entrada vinculadas."); close(); },
+  );
   return (
-    <Sheet open={open} onClose={close} title="Transferência entre tanques" footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save}>Registrar transferência</Button></>}>
+    <Sheet open={open} onClose={close} title="Transferência entre tanques" footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save} disabled={busy}>{busy ? "Gravando…" : "Registrar transferência"}</Button></>}>
       <div className="flex flex-col gap-4">
         <Field label="Origem" required htmlFor="tf" error={e.fromTankId}><Select id="tf" value={f.from} onChange={(x) => set({ from: x.target.value })} error={e.fromTankId}><option value="">Selecione</option>{sc.tanks.map((t) => <option key={t.id} value={t.id}>{t.name} · {L(bal[t.id])}</option>)}</Select></Field>
         <Field label="Destino" required htmlFor="tt" error={e.toTankId}><Select id="tt" value={f.to} onChange={(x) => set({ to: x.target.value })} error={e.toTankId}><option value="">Selecione</option>{sc.tanks.map((t) => <option key={t.id} value={t.id}>{t.name} · livre {L(t.capacity - bal[t.id])}</option>)}</Select></Field>
@@ -182,22 +195,56 @@ function TransferDlg({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
+function RegrasDlg({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { state, actions, toast } = useDemo();
+  const sc = useScoped();
+  const [draft, setDraft] = useState<Record<string, InsufficientBalancePolicy>>({});
+  const { busy, submit } = useSubmit(() => {});
+  const value = (farmId: string) => draft[farmId] ?? farmSettings(state, farmId).insufficientBalance;
+  const close = () => { setDraft({}); onClose(); };
+  const save = () => submit(() => actions.setFarmPolicies(draft), () => { toast("Regras de estoque salvas."); close(); });
+  return (
+    <Sheet open={open} onClose={close} title="Regras de estoque" wide footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save} disabled={busy}>{busy ? "Salvando…" : "Salvar regras"}</Button></>}>
+      <p className="text-muted mb-4">Defina, por propriedade, o que acontece quando um abastecimento pede mais do que o saldo calculado do tanque. Toda mudança fica na auditoria.</p>
+      <div className="flex flex-col gap-5">
+        {sc.farms.map((farm) => (
+          <fieldset key={farm.id} className="rounded-xl border border-line p-4">
+            <legend className="px-1 font-bold">{farm.name}</legend>
+            <div className="flex flex-col gap-2 mt-1" role="radiogroup" aria-label={`Saldo insuficiente em ${farm.name}`}>
+              {([
+                ["bloquear", "Bloquear", "O abastecimento não é registrado enquanto não houver saldo."],
+                ["liberar_com_justificativa", "Liberar com justificativa", "Permite registrar acima do saldo, com motivo obrigatório. O saldo fica negativo e gera alerta até o recebimento ou inventário."],
+              ] as const).map(([v, label, text]) => (
+                <label key={v} className={cx("flex gap-3 rounded-xl border-2 p-3 cursor-pointer", value(farm.id) === v ? "border-cab bg-paper" : "border-line")}>
+                  <input type="radio" name={`pol-${farm.id}`} value={v} checked={value(farm.id) === v} onChange={() => setDraft((d) => ({ ...d, [farm.id]: v }))} className="mt-1 size-5 accent-[#143423]" />
+                  <span><span className="font-semibold block">{label}</span><span className="text-sm text-muted">{text}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
 function InventarioDlg({ open, onClose, defaultTank }: { open: boolean; onClose: () => void; defaultTank: string }) {
-  const { state, run, toast } = useDemo();
+  const { state, actions, toast, can } = useDemo();
   const sc = useScoped();
   const bal = balancesByTank(state);
   const { f, e, set, setE, reset } = useForm({ tankId: defaultTank, measured: "", method: "regua", adjust: false as boolean, reason: "" });
+  const { busy, submit } = useSubmit(setE);
   const m = num(f.measured);
   const calc = f.tankId ? bal[f.tankId] : null;
   const diff = m != null && calc != null ? m - calc : null;
   const pct = diff != null && calc ? (diff / calc) * 100 : null;
   const close = () => { reset(); onClose(); };
-  const save = () => {
-    try { run((s) => addInventory(s, { tankId: f.tankId, measured: m, method: f.method as InventoryCount["method"], adjust: f.adjust, reason: f.reason })); toast(f.adjust && diff ? "Inventário e ajuste registrados." : "Inventário registrado."); close(); }
-    catch (err) { if (err instanceof ValidationError) setE(err.fields); else throw err; }
-  };
+  const save = () => submit(
+    () => actions.addInventory({ tankId: f.tankId, measured: m, method: f.method as InventoryCount["method"], adjust: f.adjust, reason: f.reason }),
+    () => { toast(f.adjust && diff ? "Inventário e ajuste registrados." : "Inventário registrado."); close(); },
+  );
   return (
-    <Sheet open={open} onClose={close} title="Inventário / medição física" footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save}>Registrar inventário</Button></>}>
+    <Sheet open={open} onClose={close} title="Inventário / medição física" footer={<><Button onClick={close}>Cancelar</Button><Button variant="primary" onClick={save} disabled={busy}>{busy ? "Gravando…" : "Registrar inventário"}</Button></>}>
       <div className="flex flex-col gap-4">
         <Field label="Tanque" required htmlFor="it" error={e.tankId}><Select id="it" value={f.tankId} onChange={(x) => set({ tankId: x.target.value })} error={e.tankId}><option value="">Selecione</option>{sc.tanks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select></Field>
         <div className="grid grid-cols-2 gap-4">
@@ -211,10 +258,11 @@ function InventarioDlg({ open, onClose, defaultTank }: { open: boolean; onClose:
             <div><p className="text-sm text-muted">Diferença</p><p className={cx("tnum font-bold", pct != null && Math.abs(pct) > 0.5 && "text-bad")}>{diff != null ? `${nf(diff, 1)} L (${nf(pct ?? 0, 2)}%)` : "—"}</p></div>
           </div>
         )}
-        <label className="flex items-center gap-3 min-h-11 cursor-pointer">
+        {!can("stock.adjust") && <p className="text-sm text-muted">A medição fica registrada com a diferença. Transformar a diferença em ajuste de estoque é feito por gestor ou administrador.</p>}
+        {can("stock.adjust") && <label className="flex items-center gap-3 min-h-11 cursor-pointer">
           <input type="checkbox" checked={f.adjust} onChange={(x) => set({ adjust: x.target.checked })} className="size-6 accent-[#143423]" />
           <span className="font-semibold">Gerar ajuste de estoque com a diferença</span>
-        </label>
+        </label>}
         {f.adjust && <Field label="Motivo do ajuste" required htmlFor="ir" error={e.reason} hint="O ajuste fica vinculado a este inventário na auditoria."><Textarea id="ir" value={f.reason} onChange={(x) => set({ reason: x.target.value })} error={e.reason} /></Field>}
       </div>
     </Sheet>

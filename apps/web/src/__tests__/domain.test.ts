@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { buildDemoState } from "@/data/seed";
 import { statement, tankBalance, balancesByTank } from "@/domain/stock";
 import { machineIntervals, summarize } from "@/domain/consumption";
-import { addRefuel, reverseRefuel, addTransfer, addInventory, addReceipt, ValidationError } from "@/data/commands";
+import { addRefuel, reverseRefuel, addTransfer, addInventory, addReceipt, setFarmSettings, ValidationError } from "@/data/commands";
 import type { Machine, Refueling } from "@/domain/types";
 
 describe("dados de demonstração", () => {
@@ -46,6 +46,20 @@ describe("livro de movimentações", () => {
     const bal = tankBalance(s.movements, "t-sede");
     const big = { ...s, machines: s.machines.map((m) => (m.id === machine.id ? { ...m, tankCapacity: 1e9 } : m)) };
     expect(() => addRefuel(big, { ...input, liters: bal + 1 })).toThrow(ValidationError);
+  });
+  it("regra da fazenda libera abastecimento acima do saldo só com justificativa, e registra auditoria", () => {
+    const bal = tankBalance(s.movements, "t-sede");
+    const big = { ...s, machines: s.machines.map((m) => (m.id === machine.id ? { ...m, tankCapacity: 1e9 } : m)) };
+    const over = { ...input, liters: bal + 50 };
+    const liberado = setFarmSettings(big, "f-sc", { insufficientBalance: "liberar_com_justificativa" });
+    expect(liberado.audit.at(-1)?.action).toBe("Regra de saldo insuficiente alterada");
+    expect(() => addRefuel(liberado, over)).toThrow(/descreva o motivo/);
+    const [s1, id] = addRefuel(liberado, { ...over, balanceJustification: "Recebimento de hoje ainda não lançado" });
+    expect(tankBalance(s1.movements, "t-sede")).toBeCloseTo(-50, 1);
+    expect(s1.refuelings.find((r) => r.id === id)?.balanceOverride?.balanceBefore).toBeCloseTo(bal, 1);
+    expect(s1.audit.at(-1)?.action).toBe("Abastecimento liberado acima do saldo");
+    // a regra é por fazenda: o Sítio Boa Vista continua bloqueando
+    expect(liberado.farmSettings["f-bv"].insufficientBalance).toBe("bloquear");
   });
   it("exige justificativa para leitura menor que a anterior", () => {
     expect(() => addRefuel(s, { ...input, meter: 1 })).toThrow(/Leitura menor/);
