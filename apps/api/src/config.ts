@@ -14,7 +14,7 @@ export function loadConfig(env = process.env): AppConfig {
   const devLogin = env.AUTH_DEV_LOGIN === "true" && !production;
   const cfg: AppConfig = {
     databaseUrl,
-    port: Number(env.API_PORT ?? 4000),
+    port: Number(env.API_PORT ?? env.PORT ?? 4000),
     webOrigin: env.WEB_ORIGIN ?? "http://localhost:3000",
     webDist: env.WEB_DIST || undefined,
     auth: { jwksUrl: env.SUPABASE_JWKS_URL || undefined, issuer: env.SUPABASE_JWT_ISSUER || undefined, hsSecret: env.AUTH_JWT_SECRET || undefined, devLogin },

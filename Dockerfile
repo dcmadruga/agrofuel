@@ -1,4 +1,4 @@
-# Imagem de produção do AgroFuel: API NestJS servindo também o web exportado (um só serviço no Fly.io).
+# Imagem de produção do AgroFuel: API NestJS servindo também o web exportado (um só serviço no Render).
 # As variáveis NEXT_PUBLIC_* vão para dentro do JavaScript do navegador, então só entram valores públicos.
 
 FROM node:22-slim AS build
@@ -21,7 +21,7 @@ RUN npm run build -w @agrofuel/domain -w @agrofuel/db -w @agrofuel/api \
 
 FROM node:22-slim
 WORKDIR /app
-ENV NODE_ENV=production WEB_DIST=/app/web API_PORT=8080
+ENV NODE_ENV=production WEB_DIST=/app/web
 # node_modules inteiro: a CLI do Prisma (migrations no deploy) é dependência de desenvolvimento.
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./
@@ -34,6 +34,7 @@ COPY --from=build /app/packages/db/src/generated ./packages/db/src/generated
 COPY --from=build /app/apps/api/package.json ./apps/api/
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY --from=build /app/apps/web/out ./web
+COPY --from=build /app/infra/start.sh ./start.sh
 USER node
-EXPOSE 8080
-CMD ["node", "apps/api/dist/main.js"]
+EXPOSE 10000
+CMD ["./start.sh"]

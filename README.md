@@ -50,7 +50,7 @@ curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-compan
 
 ## Produção
 
-Supabase (banco e login) e Fly.io (API e web num só serviço), ambos em São Paulo. Passo a passo em
+Supabase (banco e login) e Render (API e web num só serviço), nos planos gratuitos. Passo a passo em
 [docs/deploy.md](docs/deploy.md). Com `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` definidos,
 o web troca o login de desenvolvimento pelo login com e-mail e senha do Supabase.
 

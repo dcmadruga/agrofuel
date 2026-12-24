@@ -1,6 +1,6 @@
 -- AgroFuel no Supabase: rode UMA vez no SQL Editor do projeto, antes do primeiro deploy.
 -- Troque as duas senhas abaixo por senhas fortes e diferentes (não use as de exemplo).
--- Elas vão para os segredos do Fly (DATABASE_URL_OWNER e DATABASE_URL), nunca para o repositório.
+-- Elas vão para as variáveis do Render (DATABASE_URL_OWNER e DATABASE_URL), nunca para o repositório.
 
 -- Dono das tabelas: aplica as migrations.
 CREATE ROLE agrofuel_owner LOGIN PASSWORD 'TROQUE-senha-do-dono' NOSUPERUSER NOBYPASSRLS;

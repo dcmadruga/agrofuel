@@ -1,68 +1,66 @@
-# Colocar o AgroFuel no ar
+# Colocar o AgroFuel no ar (plano gratuito)
 
-Arquitetura de produção:
+Arquitetura de produção, sem custo e sem cartão:
 
-- **Supabase**, região South America (São Paulo): banco PostgreSQL e login (Supabase Auth).
-- **Fly.io**, região `gru` (São Paulo): um único serviço com a API e as telas do web no mesmo endereço.
-  O `Dockerfile` monta os dois; o `fly.toml` aplica as migrations antes de cada versão nova.
+- **Supabase** (plano Free), região **East US (North Virginia)**: banco PostgreSQL e login (Supabase Auth).
+- **Render** (plano Free), região **Virginia**: um único serviço com a API e as telas do web no mesmo endereço,
+  montado pelo `Dockerfile`. A configuração está em `render.yaml`.
 
-Os dispositivos do Connect mandam eventos a qualquer hora, por isso o `fly.toml` mantém uma máquina sempre ligada.
+Banco e servidor ficam na mesma região para as consultas serem rápidas; o Render gratuito não tem região no Brasil.
 
-## 1. Supabase (Diego)
+## Limites do plano gratuito
 
-1. Crie o projeto com a região **South America (São Paulo)**. Guarde a senha do banco com você.
+- **Render:** o serviço dorme depois de 15 minutos sem acesso; o próximo acesso leva cerca de 1 minuto para acordar.
+  No celular, o app abre pela cópia local e abastecimentos feitos nesse meio tempo ficam na fila do aparelho.
+  Equipamentos do Connect podem ter o primeiro envio recusado por tempo esgotado; o reenvio com o mesmo
+  `eventId` é seguro. São 750 horas grátis por mês (suficiente para um serviço).
+- **Supabase:** o projeto pausa depois de 7 dias sem nenhum uso (volta pelo painel, com os dados). Sem backup diário.
+  Para operação real com dados importantes, o plano Pro resolve as duas coisas.
+
+## 1. Supabase
+
+1. Crie o projeto na região **East US (North Virginia)**. Guarde a senha do banco.
 2. Em **SQL Editor**, rode `infra/supabase/setup.sql` trocando as duas senhas de exemplo por senhas fortes.
    Isso cria o papel dono das tabelas e o papel da API (sem permissão para ignorar o isolamento por empresa).
-3. Em **Authentication → URL Configuration**, ponha em *Site URL* o endereço do app (ex.: `https://agrofuel.fly.dev`)
-   e o mesmo em *Redirect URLs*.
-4. Em **Authentication → Sign In / Providers → Email**, deixe e-mail e senha ligados e a confirmação de e-mail ligada.
+3. Em **Authentication → URL Configuration**, ponha o endereço do app (ex.: `https://agrofuel.onrender.com`)
+   em *Site URL* e em *Redirect URLs*.
+4. Em **Authentication → Sign In / Providers → Email**, deixe e-mail e senha ligados, com confirmação de e-mail.
 5. Depois de criar a sua conta e a sua empresa no app, desligue **Allow new users to sign up** se não quiser
-   que qualquer pessoa crie conta. Novos usuários passam a entrar por convite (**Authentication → Users → Invite**).
+   que qualquer pessoa crie conta.
 
-Valores que serão usados (nenhum deles vai para o repositório):
+Valores usados no Render (nenhum vai para o repositório):
 
-| Onde achar no Supabase | Para quê | É segredo? |
+| Variável | Onde achar no Supabase | É segredo? |
 | --- | --- | --- |
-| Project URL (`https://<ref>.supabase.co`) | web e API | não |
-| Chave `anon` / publishable | web (login) | não, é pública por definição |
-| Connect → Session pooler, com usuário `agrofuel_owner.<ref>` | migrations | **sim** |
-| O mesmo endereço, com usuário `agrofuel_app.<ref>` | API | **sim** |
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL (`https://<ref>.supabase.co`) | não |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | chave `anon` / publishable | não, é pública por definição |
+| `SUPABASE_JWKS_URL` | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` | não |
+| `SUPABASE_JWT_ISSUER` | `https://<ref>.supabase.co/auth/v1` | não |
+| `DATABASE_URL_OWNER` | Connect → Session pooler, usuário `agrofuel_owner.<ref>` e a senha do dono | **sim** |
+| `DATABASE_URL` | o mesmo endereço, usuário `agrofuel_app.<ref>` e a senha da API | **sim** |
 
-## 2. Fly.io
+Use o **Session pooler** (porta 5432): a conexão direta do Supabase é só IPv6, que o Render não usa.
+O projeto precisa usar chaves JWT assimétricas (padrão nos projetos novos) para a API conferir o login pelo JWKS.
 
-Com a CLI do Fly instalada e logada (`fly auth login`), na raiz do repositório:
+## 2. Render
 
-```bash
-fly launch --no-deploy --copy-config --name agrofuel --region gru   # se o nome estiver ocupado, escolha outro e ajuste o fly.toml
-fly secrets set \
-  DATABASE_URL_OWNER='postgresql://agrofuel_owner.<ref>:<senha do dono>@aws-0-sa-east-1.pooler.supabase.com:5432/postgres' \
-  DATABASE_URL='postgresql://agrofuel_app.<ref>:<senha da api>@aws-0-sa-east-1.pooler.supabase.com:5432/postgres' \
-  SUPABASE_JWKS_URL='https://<ref>.supabase.co/auth/v1/.well-known/jwks.json' \
-  SUPABASE_JWT_ISSUER='https://<ref>.supabase.co/auth/v1' \
-  WEB_ORIGIN='https://agrofuel.fly.dev'
-```
+1. Entre em render.com com a conta do GitHub e autorize o acesso ao repositório `agrofuel`.
+2. **New → Blueprint**, escolha o repositório. O Render lê o `render.yaml` e pede as variáveis da tabela acima,
+   mais `WEB_ORIGIN` (o endereço do app, ex.: `https://agrofuel.onrender.com`).
+3. Confirme. A cada merge na `main`, o Render monta e publica de novo. Ao iniciar, o container aplica as migrations
+   pendentes com o papel dono (`infra/start.sh`); se falharem, a versão anterior continua no ar.
 
-O endereço do pooler acima é um exemplo: copie o exato do painel (Connect → Session pooler).
-
-Preencha `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` em `fly.toml` (valores públicos) e rode:
-
-```bash
-fly deploy
-```
-
-O deploy aplica as migrations (`release_command`). Se elas falharem, a versão anterior continua no ar.
-
-O projeto precisa usar chaves JWT assimétricas (padrão nos projetos novos do Supabase) para a API conferir o login pelo JWKS.
+Se o endereço final for diferente de `agrofuel.onrender.com`, ajuste `WEB_ORIGIN` e as URLs do passo 1.3.
 
 ## 3. Conferência
 
-- `https://agrofuel.fly.dev/api/v1/health` responde `{"status":"ok"}`.
+- `https://<app>.onrender.com/api/v1/health` responde `{"status":"ok"}`.
 - `POST /api/v1/dev/token` responde 404 (o login de desenvolvimento nunca liga em produção).
 - Criar conta, confirmar o e-mail, entrar e criar a empresa: você vira administrador.
 - No SQL Editor, a consulta comentada no fim de `infra/supabase/setup.sql` volta sem linhas.
 
-## Ainda não feito
+## Depois
 
-- Domínio próprio (ex.: `app.agrofuel.com.br`): `fly certs add` e um registro DNS.
-- Deploy automático a cada merge na `main` (precisa de um token do Fly nos segredos do GitHub).
-- Backup: o plano gratuito do Supabase guarda poucos dias; para produção, o plano Pro com backup diário.
+- Domínio próprio (ex.: `app.agrofuel.com.br`): configurável no Render, inclusive no plano gratuito.
+- Plano pago quando houver operação real: Render Starter (sem dormir) e Supabase Pro (backup diário, sem pausa).
+  O `Dockerfile` também roda em outros serviços (ex.: Fly.io em São Paulo) sem mudança no código.
