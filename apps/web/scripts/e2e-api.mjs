@@ -224,10 +224,78 @@ try {
     await a.ctx.close();
   }
 
+  // Compras pendentes, usuários e relatórios
+  {
+    const c = await session("compras", { width: 1280, height: 900 });
+    await login(c.p, "marina@horizonte.demo");
+    await c.p.evaluate(() => (location.hash = "compras")); await c.p.waitForSelector("text=Registre a compra quando ela é feita");
+    const s0 = await apiBalance("marina@horizonte.demo", SEDE);
+    const novaCompra = async (doc, liters) => {
+      await c.p.click("button:has-text('Registrar compra')");
+      await c.p.selectOption("#pf", { label: "Fazenda Santa Clara" });
+      await c.p.selectOption("#ps", { label: "Distribuidora Cerrado (fictícia)" });
+      await c.p.selectOption("#pp", { label: "Diesel S10" });
+      await c.p.fill("#pd", doc); await c.p.fill("#pl", liters); await c.p.fill("#pu", "6,10");
+      await c.p.click("[role=dialog] button:has-text('Registrar compra')");
+      await c.p.waitForSelector(`text=documento ${doc}`, { timeout: 8000 });
+    };
+    await novaCompra("NF-E2E-1", "2000");
+    ok("compra registrada fica aguardando entrega", await c.p.isVisible("text=aguardando entrega >> nth=0"));
+    ok("compra pendente não muda o estoque", (await apiBalance("marina@horizonte.demo", SEDE)) === s0);
+    await c.p.locator("div", { hasText: "documento NF-E2E-1" }).locator("button:has-text('Receber')").last().click();
+    await c.p.selectOption("#rt", SEDE);
+    ok("recebimento já vem com os litros comprados", (await c.p.inputValue("#rl")).startsWith("2.000"));
+    await c.p.click("button:has-text('Confirmar recebimento')");
+    await c.p.waitForSelector("text=entraram no estoque", { timeout: 8000 });
+    ok("recebimento soma no tanque", (await apiBalance("marina@horizonte.demo", SEDE)) === s0 + 2000, `(${s0} → ${await apiBalance("marina@horizonte.demo", SEDE)})`);
+    await novaCompra("NF-E2E-2", "500");
+    await c.p.locator("div", { hasText: "documento NF-E2E-2" }).locator("button:has-text('Cancelar compra')").last().click();
+    await c.p.fill("#cr", "Pedido duplicado no fornecedor");
+    await c.p.click("[role=dialog] button:has-text('Cancelar compra')");
+    await c.p.waitForSelector("text=Compra cancelada", { timeout: 8000 });
+    await c.p.waitForSelector("[role=dialog]", { state: "detached" }).catch(() => {});
+    await c.p.click("[aria-label='Filtrar compras'] button:has-text('Todas')");
+    ok("compra cancelada fica no histórico com o motivo", await c.p.waitForSelector("text=Cancelada: Pedido duplicado", { timeout: 5000 }).then(() => true).catch(() => false));
+    await c.p.screenshot({ path: `${SHOTS}/compras.png`, fullPage: true });
+
+    // Usuários
+    await c.p.evaluate(() => (location.hash = "usuarios")); await c.p.waitForSelector("text=paulo@horizonte.demo");
+    await c.p.click("button:has-text('Convidar')");
+    await c.p.fill("#mn", "Pessoa Teste"); await c.p.fill("#me", "teste.e2e@horizonte.demo");
+    await c.p.selectOption("#mr", "operador"); await c.p.selectOption("#ms", "algumas");
+    await c.p.check("label:has-text('Sítio Boa Vista') input");
+    await c.p.click("[role=dialog] button:has-text('Convidar')");
+    await c.p.waitForSelector("text=teste.e2e@horizonte.demo", { timeout: 8000 });
+    const row = c.p.locator("tr", { hasText: "teste.e2e@horizonte.demo" });
+    ok("convite aparece com papel e propriedade", (await row.textContent()).includes("Sítio Boa Vista"));
+    await row.locator("button:has-text('Alterar')").click();
+    await c.p.click("button:has-text('Desativar acesso')");
+    await c.p.click("button:has-text('Confirmar desativação')");
+    ok("acesso desativado", await c.p.waitForSelector("tr:has-text('teste.e2e@horizonte.demo') >> text=desativado", { timeout: 8000 }).then(() => true).catch(() => false));
+    await c.p.locator("tr", { hasText: "(você)" }).locator("button:has-text('Alterar')").click();
+    ok("não pode mudar o próprio papel", await c.p.isDisabled("#mr"));
+    await c.p.keyboard.press("Escape");
+    await c.p.screenshot({ path: `${SHOTS}/usuarios.png`, fullPage: true });
+
+    // Relatórios
+    await c.p.evaluate(() => (location.hash = "relatorios")); await c.p.waitForSelector("text=Exportação em CSV");
+    const [dl] = await Promise.all([c.p.waitForEvent("download"), c.p.getByRole("button", { name: "Baixar CSV" }).nth(1).click()]);
+    const csv = await (await import("node:fs/promises")).readFile(await dl.path(), "utf8");
+    ok("relatório de compras baixa em CSV com os dados", dl.suggestedFilename().startsWith("compras-") && csv.includes("NF-E2E-1"));
+    ok("extrato pede o tanque antes", await c.p.isVisible("text=Escolha o tanque."));
+    ok("compras, usuários e relatórios sem erros de console", c.errs.length === 0, JSON.stringify(c.errs.slice(0, 3)));
+
+    // Operadora não vê as telas de gestão
+    await logout(c.p);
+    await login(c.p, "ana@horizonte.demo");
+    ok("operadora não vê Usuários, Compras nem Relatórios no menu", !(await c.p.isVisible("aside >> text=Usuários")) && !(await c.p.isVisible("aside >> text=Compras")) && !(await c.p.isVisible("aside >> text=Relatórios")));
+    await c.ctx.close();
+  }
+
   // Celular
   const m = await session("mobile", { width: 375, height: 812 });
   await login(m.p, "marina@horizonte.demo");
-  for (const r of ["painel", "abastecimento", "estoque", "maquinas", "consumo", "automacao", "cadastros"]) {
+  for (const r of ["painel", "abastecimento", "estoque", "maquinas", "consumo", "automacao", "compras", "relatorios", "usuarios", "cadastros"]) {
     await m.p.evaluate((h) => (location.hash = h), r); await m.p.waitForTimeout(500);
     const overflow = await m.p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(`celular ${r} sem rolagem horizontal`, overflow <= 1, `(+${overflow}px)`);

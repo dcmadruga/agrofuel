@@ -11,6 +11,9 @@ import { Estoque } from "@/screens/Estoque";
 import { Maquinas, MaquinaDetalhe } from "@/screens/Maquinas";
 import { Consumo } from "@/screens/Consumo";
 import { Automacao } from "@/screens/Automacao";
+import { Compras } from "@/screens/Compras";
+import { Relatorios } from "@/screens/Relatorios";
+import { Usuarios } from "@/screens/Usuarios";
 import { Cadastros } from "@/screens/Cadastros";
 import { Login, ChooseCompany } from "./Login";
 
@@ -37,6 +40,9 @@ function Screens() {
   else if (route.startsWith("maquina-")) body = <MaquinaDetalhe id={route.slice("maquina-".length)} />;
   else if (route === "consumo") body = <Consumo />;
   else if (route === "cadastros" && mode === "api") body = <Cadastros />;
+  else if (route === "compras" && mode === "api") body = <Compras />;
+  else if (route === "relatorios" && mode === "api") body = <Relatorios />;
+  else if (route === "usuarios" && mode === "api") body = <Usuarios />;
   else if (route === "automacao") body = <Automacao />;
   else body = <Painel go={go} />;
   return <Shell route={route} go={go}>{body}</Shell>;

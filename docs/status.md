@@ -1,5 +1,20 @@
 # Status
 
+## Produção e telas de gestão (concluídas neste branch)
+
+- Login de produção pelo Supabase Auth no web (entrar, criar conta, esqueci a senha, criar a primeira empresa).
+- Deploy gratuito: Render (API e web num só serviço) + Supabase, ambos na Virgínia. Passo a passo em `docs/deploy.md`.
+- Telas do modo conectado:
+  - **Usuários**: convidar por e-mail com papel e propriedades, alterar acesso, desativar e reativar
+    (ninguém altera o próprio papel nem se desativa).
+  - **Compras**: registrar a compra quando é feita, receber quando chega (litros já preenchidos, divergência com motivo)
+    e cancelar com motivo. O estoque só muda no recebimento.
+  - **Relatórios**: CSV de abastecimentos, compras e extrato de tanque por período e propriedade (até 1.000 linhas por arquivo).
+- O menu mostra essas telas só para quem tem permissão.
+- Testes: 59 verificações de ponta a ponta do modo conectado e 49 da demonstração.
+
+Pendente: CSV com mais de 1.000 linhas (paginação), relatório em PDF, safras e talhões, convite que envia e-mail pelo Supabase.
+
 ## Fase 5 — offline e AgroFuel Connect (concluída neste branch)
 
 - Offline (web conectado): app instalável (manifesto e service worker que guarda só os arquivos do app, nunca dados da API).
