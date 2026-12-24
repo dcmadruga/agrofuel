@@ -17,8 +17,8 @@ export async function setupDb() {
   await seed(OWNER_URL);
 }
 
-export async function startApp() {
-  const cfg: AppConfig = { databaseUrl: APP_URL, port: 0, webOrigin: "http://localhost:3000", auth: { hsSecret: "segredo-de-teste-com-pelo-menos-32-caracteres", devLogin: true } };
+export async function startApp(extra: Partial<AppConfig> = {}) {
+  const cfg: AppConfig = { databaseUrl: APP_URL, port: 0, webOrigin: "http://localhost:3000", auth: { hsSecret: "segredo-de-teste-com-pelo-menos-32-caracteres", devLogin: true }, ...extra };
   const app = await createApp(cfg);
   await app.init();
   return app;

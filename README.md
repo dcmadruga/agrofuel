@@ -48,6 +48,12 @@ curl localhost:4000/api/v1/me -H "authorization: Bearer <token>"
 curl localhost:4000/api/v1/farms -H "authorization: Bearer <token>" -H "x-company-id: <id da empresa em /me>"
 ```
 
+## Produção
+
+Supabase (banco e login) e Render (API e web num só serviço), nos planos gratuitos. Passo a passo em
+[docs/deploy.md](docs/deploy.md). Com `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` definidos,
+o web troca o login de desenvolvimento pelo login com e-mail e senha do Supabase.
+
 ## Simulador de equipamento (Fase 5)
 
 Com a API rodando e o seed recém-rodado, o script abaixo imita um medidor de bomba usando o dispositivo
@@ -83,6 +89,7 @@ docs/                arquitetura, API e status
 
 ## Documentos
 
+- [docs/deploy.md](docs/deploy.md): como colocar no ar
 - [docs/arquitetura.md](docs/arquitetura.md): decisões de arquitetura
 - [docs/api.md](docs/api.md): endpoints da API v1
 - [docs/status.md](docs/status.md): concluído, pendente e riscos

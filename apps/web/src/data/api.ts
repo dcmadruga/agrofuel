@@ -16,19 +16,21 @@ export const loadSession = (): Session | null => { try { return JSON.parse(local
 export const saveSession = (s: Session | null) => { try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch { /* sem armazenamento */ } };
 
 export class Api {
-  constructor(public token: string, public companyId?: string, private onUnauthorized?: () => void) {}
+  /** `token` pode ser uma função: no login do Supabase o token é renovado a cada hora. */
+  constructor(public token: string | (() => Promise<string>), public companyId?: string, private onUnauthorized?: () => void) {}
 
   async req<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
     let res: Response;
     // Rede de campo costuma travar em vez de falhar: sem resposta em 15 s, conta como sem conexão.
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 15_000);
+    const token = typeof this.token === "string" ? this.token : await this.token();
     try {
       res = await fetch(`${API_URL}${path}`, {
         signal: abort.signal,
         method,
         headers: {
-          authorization: `Bearer ${this.token}`,
+          authorization: `Bearer ${token}`,
           ...(this.companyId ? { "x-company-id": this.companyId } : {}),
           ...(body !== undefined ? { "content-type": "application/json" } : {}),
           ...headers,
