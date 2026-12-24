@@ -2,6 +2,8 @@ export interface AppConfig {
   databaseUrl: string;
   port: number;
   webOrigin: string;
+  /** Pasta da exportação do web para servir no mesmo endereço da API (produção). */
+  webDist?: string;
   auth: { jwksUrl?: string; issuer?: string; hsSecret?: string; devLogin: boolean };
 }
 
@@ -14,6 +16,7 @@ export function loadConfig(env = process.env): AppConfig {
     databaseUrl,
     port: Number(env.API_PORT ?? 4000),
     webOrigin: env.WEB_ORIGIN ?? "http://localhost:3000",
+    webDist: env.WEB_DIST || undefined,
     auth: { jwksUrl: env.SUPABASE_JWKS_URL || undefined, issuer: env.SUPABASE_JWT_ISSUER || undefined, hsSecret: env.AUTH_JWT_SECRET || undefined, devLogin },
   };
   if (!cfg.auth.jwksUrl && !cfg.auth.hsSecret) throw new Error("Defina SUPABASE_JWKS_URL (produção) ou AUTH_JWT_SECRET (desenvolvimento)");

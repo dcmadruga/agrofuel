@@ -8,6 +8,7 @@ import { can as roleCan, type Permission, type Role } from "@agrofuel/domain/rol
 import type { DemoState, ID } from "@/domain/types";
 import { buildDemoState, emptyState, DEMO_VERSION } from "./seed";
 import { Api, API_MODE, ApiError, devLogin, isNetworkError, loadSession, saveSession, type Session } from "./api";
+import { currentSession, freshToken, signIn, signOut, SUPABASE_AUTH } from "./auth";
 import { cacheGet, cacheSet, queueAll, queueDelete, queuePut, type QueuedRefueling } from "./offline";
 import { loadRemote, type Me } from "./remote";
 import { demoActions, remoteActions, type Actions, type Enqueue } from "./actions";
@@ -41,7 +42,9 @@ interface Ctx {
   me: Me | null;
   role: Role | null;
   error: string;
-  login: (email: string) => Promise<void>;
+  login: (email: string, password?: string) => Promise<void>;
+  /** Sessão obtida fora do login comum (ex.: cadastro sem confirmação de e-mail). */
+  signedIn: (s: Session) => Promise<void>;
   logout: () => void;
   selectCompany: (id: string) => void;
   reload: () => Promise<void>;
@@ -70,6 +73,15 @@ function load(): DemoState | null {
 function save(s: DemoState) { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* sem armazenamento: segue em memória */ } }
 const getItem = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const setItem = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* idem */ } };
+
+/** Com Supabase, cada chamada pega o token renovado; no login de desenvolvimento, o token salvo. */
+const tokenOf = (s: Session) => (SUPABASE_AUTH ? () => freshToken(s.token) : s.token);
+/** Sessão guardada: a do Supabase (fonte da verdade) ou a do login de desenvolvimento. */
+async function restore(): Promise<Session | null> {
+  if (!SUPABASE_AUTH) return loadSession();
+  const s = await currentSession().catch(() => null);
+  return s ?? (typeof navigator !== "undefined" && !navigator.onLine ? loadSession() : null);
+}
 
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<DemoState>(() => emptyState(buildDemoState()));
@@ -110,10 +122,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const boot = useCallback((sc: Scenario) => { setStatus("loading"); finish(sc); }, [finish]);
 
   // ── modo conectado ──
-  const logout = useCallback(() => { saveSession(null); setApi(null); setMe(null); setStatus("login"); }, []);
+  const logout = useCallback(() => { saveSession(null); if (SUPABASE_AUTH) void signOut(); setApi(null); setMe(null); setStatus("login"); }, []);
   const openCompany = useCallback(async (session: Session, who: Me, companyId: string) => {
     setStatus("loading");
-    const client = new Api(session.token, companyId, logout);
+    const client = new Api(tokenOf(session), companyId, logout);
     const cacheKey = `snapshot:${companyId}:${who.id}`;
     try {
       const s = await loadRemote(client, who);
@@ -136,7 +148,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     if (!session) { setStatus("login"); return; }
     setStatus("loading");
     try {
-      const raw = await new Api(session.token).get<{ user: { id: string; email: string; name: string }; companies: Me["companies"] }>("/me");
+      const raw = await new Api(tokenOf(session)).get<{ user: { id: string; email: string; name: string }; companies: Me["companies"] }>("/me");
       const who: Me = { ...raw.user, companies: raw.companies };
       setMe(who);
       const saved = getItem(COMPANY_KEY);
@@ -156,7 +168,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   }, [openCompany]);
 
   useEffect(() => {
-    const id = window.setTimeout(() => { if (API_MODE) void start(loadSession()); else finish("normal"); }, 0);
+    const id = window.setTimeout(() => { if (API_MODE) void restore().then(start); else finish("normal"); }, 0);
     return () => window.clearTimeout(id);
   }, [finish, start]);
 
@@ -257,10 +269,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     reset: () => { setItem(KEY, null); real.current = buildDemoState(); setScenarioRaw("normal"); boot("normal"); toast("Dados de demonstração restaurados."); },
     setScenario: (sc) => { setScenarioRaw(sc); boot(sc); },
     retry: () => {
-      if (API_MODE) { void start(loadSession()); return; }
+      if (API_MODE) { void restore().then(start); return; }
       setScenarioRaw("normal"); boot("normal");
     },
-    login: async (email) => { const s = await devLogin(email); saveSession(s); await start(s); },
+    login: async (email, password) => { const s = SUPABASE_AUTH ? await signIn(email, password ?? "") : await devLogin(email); saveSession(s); await start(s); },
+    signedIn: async (s) => { saveSession(s); await start(s); },
     selectCompany: (id) => { const s = loadSession(); if (s && me) void openCompany(s, me, id); },
   }), [state, status, scenario, farmId, toasts, toast, run, actions, can, api, me, role, error, reload, logout, boot, start, openCompany, online, fromCache, queue, syncing, syncNow, discardQueued]);
 
