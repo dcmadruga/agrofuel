@@ -21,3 +21,5 @@ export const IcSetaCurva = base(<><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 
 export const IcTransfer = base(<><path d="M7 7h13l-3-3"/><path d="M17 17H4l3 3"/></>);
 export const IcRegua = base(<><path d="M4 20 20 4"/><path d="m7 17 2 2M10 14l2 2M13 11l2 2M16 8l2 2"/></>);
 export const IcEntrada = base(<><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></>);
+export const IcRelatorio = base(<><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h6"/></>);
+export const IcUsuarios = base(<><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></>);

@@ -48,6 +48,17 @@ export class Api {
   get<T>(path: string) { return this.req<T>("GET", path); }
   post<T>(path: string, body?: unknown, headers?: Record<string, string>) { return this.req<T>("POST", path, body ?? {}, headers); }
   patch<T>(path: string, body: unknown) { return this.req<T>("PATCH", path, body); }
+  /** Baixa um arquivo da API (ex.: CSV) com o login atual e entrega ao navegador. */
+  async download(path: string, filename: string) {
+    const token = typeof this.token === "string" ? this.token : await this.token();
+    const res = await fetch(`${API_URL}${path}`, { headers: { authorization: `Bearer ${token}`, ...(this.companyId ? { "x-company-id": this.companyId } : {}) } })
+      .catch(() => { throw new ApiError(0, "network", "Sem conexão com o servidor. Confira a internet e tente de novo."); });
+    if (!res.ok) { const d = await res.json().catch(() => null); throw new ApiError(res.status, d?.code ?? "error", d?.message ?? `Erro ${res.status}`); }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
 }
 
 /** Login de desenvolvimento (só existe quando a API roda com AUTH_DEV_LOGIN=true, nunca em produção). */
