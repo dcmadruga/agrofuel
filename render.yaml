@@ -1,4 +1,4 @@
-# Render (plano gratuito): API + web num só serviço, a partir do Dockerfile.
+# Render (plano gratuito): API + web num só serviço, a partir do Dockerfile. Região Oregon, a mesma do Supabase (us-west-2).
 # No render.com: New → Blueprint → escolha este repositório. Os valores marcados com sync: false
 # são pedidos na tela na primeira vez e ficam só no Render (nunca no repositório). Ver docs/deploy.md.
 services:
@@ -6,7 +6,7 @@ services:
     name: agrofuel
     runtime: docker
     plan: free
-    region: virginia
+    region: oregon
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/v1/health
     autoDeploy: true

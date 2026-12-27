@@ -3,7 +3,7 @@
 ## Produção e telas de gestão (concluídas neste branch)
 
 - Login de produção pelo Supabase Auth no web (entrar, criar conta, esqueci a senha, criar a primeira empresa).
-- Deploy gratuito: Render (API e web num só serviço) + Supabase, ambos na Virgínia. Passo a passo em `docs/deploy.md`.
+- Deploy gratuito: Render (API e web num só serviço) + Supabase, ambos em Oregon (EUA). Passo a passo em `docs/deploy.md`.
 - Telas do modo conectado:
   - **Usuários**: convidar por e-mail com papel e propriedades, alterar acesso, desativar e reativar
     (ninguém altera o próprio papel nem se desativa).

@@ -2,8 +2,8 @@
 
 Arquitetura de produção, sem custo e sem cartão:
 
-- **Supabase** (plano Free), região **East US (North Virginia)**: banco PostgreSQL e login (Supabase Auth).
-- **Render** (plano Free), região **Virginia**: um único serviço com a API e as telas do web no mesmo endereço,
+- **Supabase** (plano Free), região **West US (Oregon)**, `us-west-2`: banco PostgreSQL e login (Supabase Auth).
+- **Render** (plano Free), região **Oregon**: um único serviço com a API e as telas do web no mesmo endereço,
   montado pelo `Dockerfile`. A configuração está em `render.yaml`.
 
 Banco e servidor ficam na mesma região para as consultas serem rápidas; o Render gratuito não tem região no Brasil.
@@ -19,7 +19,7 @@ Banco e servidor ficam na mesma região para as consultas serem rápidas; o Rend
 
 ## 1. Supabase
 
-1. Crie o projeto na região **East US (North Virginia)**. Guarde a senha do banco.
+1. Crie o projeto na região **West US (Oregon)**. Guarde a senha do banco.
 2. Em **SQL Editor**, rode `infra/supabase/setup.sql` trocando as duas senhas de exemplo por senhas fortes.
    Isso cria o papel dono das tabelas e o papel da API (sem permissão para ignorar o isolamento por empresa).
 3. Em **Authentication → URL Configuration**, ponha o endereço do app (ex.: `https://agrofuel.onrender.com`)
