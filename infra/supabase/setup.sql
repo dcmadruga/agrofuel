@@ -1,19 +1,29 @@
--- AgroFuel no Supabase: rode UMA vez no SQL Editor do projeto, antes do primeiro deploy.
+-- AgroFuel no Supabase: rode no SQL Editor do projeto, antes do primeiro deploy.
 -- Troque as duas senhas abaixo por senhas fortes e diferentes (não use as de exemplo).
 -- Elas vão para as variáveis do Render (DATABASE_URL_OWNER e DATABASE_URL), nunca para o repositório.
+-- Pode rodar de novo sem erro: papéis que já existem só têm a senha atualizada.
 
--- Dono das tabelas: aplica as migrations.
-CREATE ROLE agrofuel_owner LOGIN PASSWORD 'TROQUE-senha-do-dono' NOSUPERUSER NOBYPASSRLS;
--- Papel da API: sem BYPASSRLS, então o isolamento por empresa vale mesmo se a API errar.
-CREATE ROLE agrofuel_app LOGIN PASSWORD 'TROQUE-senha-da-api' NOSUPERUSER NOBYPASSRLS;
+DO $$
+BEGIN
+  -- Dono das tabelas: aplica as migrations.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agrofuel_owner') THEN
+    CREATE ROLE agrofuel_owner LOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
+  -- Papel da API: sem BYPASSRLS, então o isolamento por empresa vale mesmo se a API errar.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agrofuel_app') THEN
+    CREATE ROLE agrofuel_app LOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
+END $$;
+
+ALTER ROLE agrofuel_owner WITH LOGIN PASSWORD 'TROQUE-senha-do-dono';
+ALTER ROLE agrofuel_app WITH LOGIN PASSWORD 'TROQUE-senha-da-api';
 
 GRANT USAGE, CREATE ON SCHEMA public TO agrofuel_owner;
 GRANT USAGE ON SCHEMA public TO agrofuel_app;
 
--- As tabelas são criadas pelo agrofuel_owner, então não herdam as permissões padrão que o Supabase dá
--- aos papéis anon e authenticated. Mesmo assim, garantimos que eles não recebam nada no futuro:
-ALTER DEFAULT PRIVILEGES FOR ROLE agrofuel_owner IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE agrofuel_owner IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+-- Os papéis anon e authenticated do Supabase não recebem nada nas tabelas do AgroFuel:
+-- as permissões padrão do Supabase valem só para objetos criados pelo usuário postgres,
+-- e aqui quem cria as tabelas é o agrofuel_owner.
 
 -- Conferência depois do primeiro deploy (deve voltar zero linhas):
 -- SELECT grantee, table_name, privilege_type FROM information_schema.role_table_grants
